@@ -1,0 +1,56 @@
+# sichtbar-gestalten.de, grosse Seite (ersetzt die Onepager-.htaccess mit den 302-Weiterleitungen)
+# Auf dem Server als .htaccess in /httpdocs ablegen.
+
+RewriteEngine On
+
+# Kurzlinks fuer Brief und Flyer (wie bisher)
+RewriteRule ^instagram/?$ https://www.instagram.com/sichtbargestalten/ [NC,R=302,L]
+RewriteRule ^facebook/?$ https://www.facebook.com/profile.php?id=61596909264908 [NC,R=302,L,NE]
+RewriteRule ^whatsapp/?$ https://wa.me/4921714010641 [NC,R=302,L]
+
+# 1. Ohne www -> mit www (eine Adresse fuer Google, passt zu canonical und sitemap)
+RewriteCond %{HTTP_HOST} ^sichtbar-gestalten\.de$ [NC]
+RewriteRule ^(.*)$ https://www.sichtbar-gestalten.de/$1 [R=301,L]
+
+# 2. Interne Dateien nie ausliefern
+RewriteRule (^|/)\.git(/|$) - [F,L]
+<FilesMatch "^(kontakt-config.*\.php|.*\.md|.*\.zip)$">
+  Require all denied
+</FilesMatch>
+
+# 3. Sicherheits-Header (ohne HSTS, das erst nach ein paar Wochen stabilem Betrieb)
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+  # Header always set Strict-Transport-Security "max-age=31536000"
+</IfModule>
+
+# 4. Browser-Cache fuer Schriften und Bilder (HTML bleibt frisch)
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType image/webp "access plus 1 month"
+  ExpiresByType image/jpeg "access plus 1 month"
+  ExpiresByType image/png "access plus 1 month"
+  ExpiresByType image/svg+xml "access plus 1 month"
+  ExpiresByType text/css "access plus 1 week"
+  ExpiresByType text/html "access plus 0 seconds"
+</IfModule>
+AddType application/manifest+json .webmanifest
+
+# 5. WebP: Browser, die WebP koennen, bekommen statt bild.jpg die kleinere bild.jpg.webp
+#    (gleiches Aussehen, ca. 45 % kleiner). HTML bleibt unveraendert; fehlt die .webp, kommt das JPG.
+AddType image/webp .webp
+RewriteCond %{HTTP_ACCEPT} image/webp
+RewriteCond %{REQUEST_FILENAME}.webp -f
+RewriteRule ^(.+)\.(jpe?g|png)$ $1.$2.webp [T=image/webp,E=WEBP:1,L]
+<IfModule mod_headers.c>
+  <FilesMatch "\.(jpe?g|png|webp)$">
+    Header append Vary Accept
+  </FilesMatch>
+</IfModule>
+
+# 6. Eigene Fehlerseite (404.html muss im Paket liegen, sonst Zeile weglassen)
+ErrorDocument 404 /404.html
