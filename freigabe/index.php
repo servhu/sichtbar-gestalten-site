@@ -283,6 +283,7 @@ if ($a === 'daten') {
         list($st, $geaendert) = effective_status($p, $state);
         $p['status'] = $st; $p['geaendert'] = $geaendert;
         $p['status_ts'] = $st ? ($state['posts'][$p['id']]['ts'] ?? null) : null;
+        $p['status_name'] = $st ? (string)($state['posts'][$p['id']]['name'] ?? '') : '';
         $p['wunsch'] = null;
         if (!empty($state['termine'][$p['id']]) && ($state['termine'][$p['id']]['rev'] ?? '') === ($p['rev'] ?? '')) $p['wunsch'] = $state['termine'][$p['id']];
         $p['kommentare'] = [];
@@ -293,7 +294,7 @@ if ($a === 'daten') {
     $allg = [];
     foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === 'allgemein') $allg[] = $k;
     jout(['ok' => true, 'kunde' => ['name' => $kunde['name'] ?? ''], 'intro' => $posts['intro'] ?? '', 'stand' => $posts['stand'] ?? '', 'logo' => $posts['logo'] ?? '',
-        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
+        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'personen' => $posts['personen'] ?? [], 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
 }
 
 if ($a === 'medium') {

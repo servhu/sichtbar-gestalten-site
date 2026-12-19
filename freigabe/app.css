@@ -174,3 +174,42 @@ body.ist-frei .tab:not(.on){background:#f7fcf8}
 .fulltext{margin-top:1rem}
 .fulltext .small{margin:0 0 .5rem}
 .fulltext .igtag{color:#00376b}
+/* Startseite */
+.start h2{font-size:1.35rem;margin-bottom:.6rem}
+.start .intro p{margin:0 0 .6rem}
+.schritte{margin:.2rem 0 0;padding-left:1.3rem}
+.schritte li{margin:0 0 .35rem}
+.kanaele{margin-top:1.4rem}
+.step.home{font-size:1.25rem}
+.kanal{display:flex;align-items:center;gap:.9rem;width:100%;text-align:left;font:inherit;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:16px;padding:1rem;margin:0 0 .8rem;cursor:pointer;box-shadow:0 2px 14px rgba(20,26,46,.08)}
+.kanal:hover{box-shadow:0 4px 20px rgba(20,26,46,.16)}
+.klogo{flex:0 0 auto;width:3.2rem;height:3.2rem;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:1.8rem;font-family:Helvetica,Arial,sans-serif}
+.iglogo{background:radial-gradient(circle at 30% 107%,#fdf497 0%,#fdf497 5%,#fd5949 45%,#d6249f 60%,#285aeb 90%);position:relative}
+.iglogo::before{content:"";width:1.7rem;height:1.7rem;border:3px solid #fff;border-radius:.55rem;box-sizing:border-box}
+.iglogo::after{content:"";position:absolute;width:.62rem;height:.62rem;border:3px solid #fff;border-radius:50%;box-sizing:border-box}
+.fblogo{background:#1877f2}
+.ktext{flex:1;display:grid;gap:.1rem}
+.ktext strong{font-size:1.15rem}
+.khandle{color:var(--mut);font-size:.95rem}
+.kstand{font-size:.95rem}
+.kgo{flex:0 0 auto;font-weight:700;color:#fff;background:var(--ink);border-radius:10px;padding:.6rem .8rem;white-space:nowrap}
+@media(max-width:520px){.kanal.ig{flex-wrap:wrap}.kanal.ig .kgo{width:100%;text-align:center}}
+.kanal.aus{opacity:.55;filter:grayscale(1);border-color:#9aa1b3;border-style:dashed;cursor:default;box-shadow:none}
+.kstat{background:var(--fl);border-radius:14px;padding:1rem;margin:-.2rem 0 .9rem}
+.kgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+@media(min-width:700px){.kgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kval{background:#fff;border-radius:12px;padding:.7rem .8rem;display:grid;gap:.05rem}
+.kval strong{font-size:1.5rem;line-height:1.1}
+.kval span{font-size:.9rem;font-weight:600}
+.kval small{font-size:.8rem;color:var(--mut)}
+.kstat .small{margin:.6rem 0 0}
+/* Wer schreibt? */
+.who{background:#f3f5fa;border:1px solid #d9deea;border-radius:14px;padding:.8rem .9rem;margin:.2rem 0 .9rem;transition:box-shadow .3s}
+.who.big{background:#fff;border:2px solid var(--ink);margin:1rem 0}
+.wholbl{margin:0 0 .5rem;font-weight:700}
+.whorow{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.whorow input{flex:1 1 9rem;min-width:8rem;font:inherit;padding:.55rem .7rem;border:1px solid #b9c0d3;border-radius:10px}
+.chipbtn{font:inherit;font-weight:700;padding:.55rem 1.1rem;border-radius:999px;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+.chipbtn.on{background:var(--ink);color:#fff}
+.who.big .chipbtn{font-size:1.1rem;padding:.7rem 1.4rem}
+.who.pulse{box-shadow:0 0 0 4px #e0a24d}

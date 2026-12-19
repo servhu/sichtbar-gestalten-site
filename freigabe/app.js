@@ -5,7 +5,7 @@
   var KNAME = body.getAttribute('data-name') || '';
   var app = document.getElementById('app');
   var BASE = '/freigabe/index.php?k=' + encodeURIComponent(SLUG);
-  var D = null, idx = 0, busy = false;
+  var D = null, idx = -1, busy = false;
   var tabs = {}, drafts = {}, termine = {};
   var nameVal = '';
   try { nameVal = localStorage.getItem('sgf_name') || ''; } catch (e) {}
@@ -109,7 +109,7 @@
       if (j._status === 401) { D = null; renderLogin(''); return; }
       if (!j.ok) { app.replaceChildren(h('main', { class: 'wrap narrow' }, h('p', { class: 'err', text: j.message || 'Die Seite konnte nicht geladen werden.' }))); return; }
       D = j;
-      if (!keep) idx = 0;
+      if (!keep) idx = -1;
       if (idx > D.posts.length) idx = D.posts.length;
       render();
     });
@@ -132,6 +132,7 @@
   }
   function stepNav() {
     var n = h('nav', { class: 'steps wrap', 'aria-label': 'Beiträge' });
+    n.appendChild(h('button', { class: 'step home' + (idx === -1 ? ' cur' : ''), type: 'button', 'aria-label': 'Startseite', 'aria-current': idx === -1 ? 'step' : null, onclick: function () { go(-1); }, text: '⌂' }));
     D.posts.forEach(function (p, i) {
       var s = statusInfo(p);
       n.appendChild(h('button', { class: 'step ' + s.cls + (i === idx ? ' cur' : ''), type: 'button', 'aria-label': (p.label || 'Beitrag') + ': ' + p.titel + ', ' + s.txt,
@@ -144,18 +145,18 @@
   function bottomBar() {
     var last = D.posts.length;
     return h('div', { class: 'bottombar' }, h('div', { class: 'wrap bbin' },
-      h('button', { class: 'btn ghost', type: 'button', disabled: idx === 0, onclick: function () { go(idx - 1); }, 'aria-label': 'Vorheriger Beitrag', text: '← Zurück' }),
-      h('span', { class: 'pos', text: idx < last ? 'Beitrag ' + (idx + 1) + ' von ' + last : 'Übersicht' }),
+      h('button', { class: 'btn ghost', type: 'button', disabled: idx === -1, onclick: function () { go(idx - 1); }, 'aria-label': 'Vorheriger Beitrag', text: '← Zurück' }),
+      h('span', { class: 'pos', text: idx < 0 ? 'Start' : (idx < last ? 'Beitrag ' + (idx + 1) + ' von ' + last : 'Übersicht') }),
       h('button', { class: 'btn ghost', type: 'button', disabled: idx >= last, onclick: function () { go(idx + 1); }, 'aria-label': 'Nächster Beitrag', text: 'Weiter →' })));
   }
   function render() {
-    var main = idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary();
-    var cp = idx < D.posts.length ? D.posts[idx] : null;
+    var main = idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary());
+    var cp = idx >= 0 && idx < D.posts.length ? D.posts[idx] : null;
     document.body.classList.toggle('ist-frei', !!(cp && cp.status === 'frei' && !cp.geaendert));
     app.replaceChildren(header(), stepNav(), main, footer(), bottomBar());
   }
   function go(i) {
-    if (i < 0 || i > D.posts.length) return;
+    if (i < -1 || i > D.posts.length) return;
     saveDraft();
     idx = i; render(); scrollTop();
   }
@@ -169,7 +170,8 @@
 
   // ---------- Beitrag ----------
   function saveDraft() {
-    if (!D || idx >= D.posts.length) { var g = document.getElementById('gtext'); if (g) drafts.allgemein = g.value; return; }
+    if (!D || idx < 0) return;
+    if (idx >= D.posts.length) { var g = document.getElementById('gtext'); if (g) drafts.allgemein = g.value; return; }
     var t = document.getElementById('ctext');
     if (t) drafts[D.posts[idx].id] = t.value;
   }
@@ -300,18 +302,36 @@
       e.wunsch ? h('p', { class: 'small', text: 'Unser Vorschlag war: ' + fmtDate(p.datum) + ', ca. ' + p.uhr + ' Uhr.' }) : (D.termin_hinweis ? h('p', { class: 'small', text: D.termin_hinweis }) : null),
       det);
   }
+  var AKT = { freigeben: 'bei der Freigabe', zurueckstellen: 'beim Zurückstellen' };
   function thread(list) {
     if (!list || !list.length) return null;
     var w = h('div', { class: 'thread', 'aria-label': 'Bisherige Nachrichten' });
     list.forEach(function (k) {
       w.appendChild(h('div', { class: 'msg ' + (k.art === 'wir' ? 'wir' : 'du') },
-        h('p', { class: 'mmeta', text: (k.art === 'wir' ? 'sichtbar gestalten' : (k.name || 'Du')) + ' · ' + fmtTs(k.ts) }),
+        h('p', { class: 'mmeta', text: (k.art === 'wir' ? 'sichtbar gestalten' : (k.name || D.kunde.name || 'Kunde')) + (AKT[k.aktion] ? ' · ' + AKT[k.aktion] : '') + ' · ' + fmtTs(k.ts) }),
         h('p', { class: 'mtext', text: k.text })));
     });
     return w;
   }
+  function setName(v) { nameVal = v; try { localStorage.setItem('sgf_name', v); } catch (e) {} }
+  function whoPicker(big) {
+    var list = D.personen || [], other = nameVal && list.indexOf(nameVal) < 0;
+    var inp = h('input', { type: 'text', maxlength: '60', placeholder: 'Anderer Name', autocomplete: 'name', value: other ? nameVal : '', 'aria-label': 'Anderer Name' });
+    inp.addEventListener('input', function () { setName(inp.value.trim()); document.querySelectorAll('.who .chipbtn').forEach(function (b) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); });
+    return h('div', { class: 'who' + (big ? ' big' : ''), id: big ? 'who-start' : null },
+      h('p', { class: 'wholbl', text: nameVal ? 'Du schreibst als:' : 'Wer bist du? Bitte einmal auswählen:' }),
+      h('div', { class: 'whorow' }, list.map(function (n) {
+        return h('button', { class: 'chipbtn' + (nameVal === n ? ' on' : ''), type: 'button', 'aria-pressed': nameVal === n ? 'true' : 'false', text: n, onclick: function () { saveDraft(); setName(n); render(); } });
+      }), inp));
+  }
   function send(a, payload, okmsg) {
     if (busy) return;
+    if (!payload.name) payload.name = nameVal;
+    if (!payload.name) {
+      toast('Bitte wähle zuerst aus, wer du bist.', true);
+      var w = document.querySelector('.decide .who, .summary .who, .who'); if (w) { w.scrollIntoView({ behavior: 'smooth', block: 'center' }); w.classList.add('pulse'); setTimeout(function () { w.classList.remove('pulse'); }, 1600); }
+      return;
+    }
     busy = true; saveDraft();
     var btns = document.querySelectorAll('button'); btns.forEach(function (b) { b.disabled = true; });
     api(a, payload).then(function (j) {
@@ -328,14 +348,39 @@
     try { seen = localStorage.getItem('sgf_intro') === '1'; localStorage.setItem('sgf_intro', '1'); } catch (e) {}
     return h('details', { class: 'note intro', open: !seen }, h('summary', { text: 'So geht es' }), h('p', { text: D.intro }));
   }
+  function renderStart() {
+    var S = D.start || {}, z = D.zahlen, pr = prof();
+    var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(0); }, 'aria-label': 'Instagram-Beiträge ansehen' },
+      h('span', { class: 'klogo iglogo', 'aria-hidden': 'true' }),
+      h('span', { class: 'ktext' }, h('strong', { text: 'Instagram' }), h('span', { class: 'khandle', text: pr.name ? '@' + pr.name : '' }),
+        h('span', { class: 'kstand', text: z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
+      h('span', { class: 'kgo', text: 'Beiträge ansehen →' }));
+    var st = S.statistik;
+    var stat = (st && st.werte && st.werte.length) ? h('section', { class: 'kstat', 'aria-label': 'Kurz-Statistik Instagram' },
+      h('h3', { text: st.titel || 'Kurz-Statistik' }),
+      h('div', { class: 'kgrid' }, st.werte.map(function (w) {
+        return h('div', { class: 'kval' }, h('strong', { text: w.zahl }), h('span', { text: w.label }), w.zusatz ? h('small', { text: w.zusatz }) : null);
+      })),
+      st.stand ? h('p', { class: 'small', text: st.stand }) : null) : null;
+    var fb = h('div', { class: 'kanal fb aus', 'aria-disabled': 'true' },
+      h('span', { class: 'klogo fblogo', 'aria-hidden': 'true', text: 'f' }),
+      h('span', { class: 'ktext' }, h('strong', { text: 'Facebook' }),
+        h('span', { class: 'kstand', text: S.facebook || 'Die Instagram-Beiträge werden genauso auch auf der Facebook-Seite gepostet.' })));
+    return h('main', { class: 'wrap start', id: 'main' },
+      h('section', { class: 'note intro' }, h('h2', { text: 'So funktioniert die Freigabe' }), h('p', { text: D.intro }),
+        (S.schritte && S.schritte.length) ? h('ol', { class: 'schritte' }, S.schritte.map(function (t) { return h('li', { text: t }); })) : null),
+      whoPicker(true),
+      kundenInfo(),
+      h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
+      ig, stat, fb);
+  }
   function renderPost(p) {
     var s = statusInfo(p);
     var ta = h('textarea', { id: 'ctext', rows: '4', maxlength: '2000', placeholder: 'Was sollen wir ändern? Oder einfach eine Nachricht an uns …', 'aria-label': 'Kommentar oder Änderungswunsch' });
     ta.value = drafts[p.id] || '';
     ta.addEventListener('input', function () { drafts[p.id] = ta.value; });
-    var nm = h('input', { type: 'text', id: 'cname', maxlength: '60', placeholder: 'Dein Name (optional)', autocomplete: 'name', value: nameVal, 'aria-label': 'Dein Name, optional' });
-    nm.addEventListener('input', function () { nameVal = nm.value; try { localStorage.setItem('sgf_name', nameVal); } catch (e) {} });
-    function pl(extra) { var o = { post: p.id, text: ta.value.trim(), name: nm.value.trim() }; for (var k in extra) o[k] = extra[k]; return o; }
+    var nm = whoPicker(false);
+    function pl(extra) { var o = { post: p.id, text: ta.value.trim(), name: nameVal }; for (var k in extra) o[k] = extra[k]; return o; }
     var okBtn = h('button', { class: 'btn ok big', type: 'button', onclick: function () {
       send('aktion', pl({ aktion: 'freigeben' }), 'Freigegeben, danke!'); } }, '✓ Freigeben');
     var backBtn = h('button', { class: 'btn warn big', type: 'button', onclick: function () {
@@ -346,13 +391,12 @@
       send('kommentar', pl({}), 'Kommentar gesendet, danke!'); } });
     var banner = h('div', { class: 'status ' + s.cls, role: 'status' },
       h('strong', { text: s.txt }),
+      p.status && p.status_name ? h('span', { text: ' von ' + p.status_name }) : null,
       p.status && p.status_ts ? h('span', { text: ' · ' + fmtTs(p.status_ts) }) : null,
       p.geaendert ? h('span', { text: ' · Der Beitrag wurde seit deiner Entscheidung geändert.' }) : null,
       p.status ? h('button', { class: 'link', type: 'button', text: 'Zurücksetzen', onclick: function () { send('aktion', pl({ aktion: 'zuruecknehmen', text: '' }), 'Wieder offen.'); } }) : null);
     var next = p.status === 'frei' && idx < D.posts.length ? h('button', { class: 'btn primary', type: 'button', text: idx + 1 < D.posts.length ? 'Weiter zum nächsten Beitrag →' : 'Weiter zur Übersicht →', onclick: function () { go(idx + 1); } }) : null;
     return h('main', { class: 'wrap post', id: 'main' },
-      (idx === 0 && D.intro) ? introBox() : null,
-      idx === 0 ? kundenInfo() : null,
       p.woche ? h('p', { class: 'woche', text: p.woche }) : null,
       h('p', { class: 'kicker', text: p.label || '' }),
       h('h2', { text: p.titel }),
@@ -382,8 +426,7 @@
     var gt = h('textarea', { id: 'gtext', rows: '4', maxlength: '2000', placeholder: 'Etwas, das für alle Beiträge gilt? Hier kannst du es uns schreiben.', 'aria-label': 'Allgemeine Nachricht' });
     gt.value = drafts.allgemein || '';
     gt.addEventListener('input', function () { drafts.allgemein = gt.value; });
-    var nm = h('input', { type: 'text', maxlength: '60', placeholder: 'Dein Name (optional)', autocomplete: 'name', value: nameVal, 'aria-label': 'Dein Name, optional' });
-    nm.addEventListener('input', function () { nameVal = nm.value; try { localStorage.setItem('sgf_name', nameVal); } catch (e) {} });
+    var nm = whoPicker(false);
     var all = z.frei === z.gesamt && z.gesamt > 0;
     return h('main', { class: 'wrap summary', id: 'main' },
       h('p', { class: 'kicker', text: 'Übersicht' }),
@@ -396,7 +439,7 @@
         h('div', { class: 'tbtns' }, h('button', { class: 'btn primary', type: 'button', text: 'Nachricht senden', onclick: function () {
           if (!gt.value.trim()) { toast('Bitte schreibe zuerst einen Text.', true); gt.focus(); return; }
           var t = gt.value.trim(); drafts.allgemein = '';
-          send('kommentar', { post: 'allgemein', text: t, name: nm.value.trim() }, 'Nachricht gesendet, danke!'); } })),
+          send('kommentar', { post: 'allgemein', text: t, name: nameVal }, 'Nachricht gesendet, danke!'); } })),
         thread(D.allgemein)));
   }
 
