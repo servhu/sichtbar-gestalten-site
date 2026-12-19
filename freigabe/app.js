@@ -179,11 +179,55 @@
     ov.addEventListener('click', close); document.addEventListener('keydown', onkey);
     document.body.appendChild(ov);
   }
+  var IGI = {
+    heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.8 3.9c-2 0-3.6 1.1-4.8 2.9-1.2-1.8-2.8-2.9-4.8-2.9C4.4 3.9 2.3 6.1 2.3 9c0 5.2 7.9 10.6 9.7 11.7 1.8-1.1 9.7-6.5 9.7-11.7 0-2.9-2.1-5.1-4.9-5.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    comment: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 16.7A9.6 9.6 0 1 0 17 20.4L22 22z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 3 9.2 10.1M22 3l-7 18-5.8-10.9L2 3.1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21 12 14.4 4 21V3h16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+    more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>'
+  };
+  function icon(n, cls) { var sp = h('span', { class: cls || 'igic' }); sp.innerHTML = IGI[n]; return sp; }
+  function prof() { var pr = D.profil || {}; return { name: pr.name || '', bild: pr.bild || '' }; }
+  function avatar(small) {
+    var pr = prof();
+    return h('span', { class: 'igav' + (small ? ' sm' : '') }, pr.bild ? h('img', { src: mediaUrl(pr.bild), alt: '' }) : null);
+  }
+  // Text wie bei Instagram: #Hashtags und @Namen blau, E-Mail-Adressen nicht
+  function igText(el, txt) {
+    var re = /(^|[\s(])([#@][\wÄÖÜäöüß.]*[\wÄÖÜäöüß])/g, last = 0, m;
+    while ((m = re.exec(txt))) {
+      var st = m.index + m[1].length;
+      add(el, txt.slice(last, st));
+      add(el, h('span', { class: 'igtag', text: m[2] }));
+      last = st + m[2].length;
+    }
+    add(el, txt.slice(last));
+  }
+  var openCap = {};
+  function igCaption(p) {
+    var pr = prof(), full = p.caption || '', lim = 110;
+    var firstBreak = full.indexOf('\n');
+    var cut = full.length > lim || firstBreak > -1;
+    var isOpen = openCap[p.id] || !cut;
+    var shown = full;
+    if (!isOpen) shown = (firstBreak > -1 && firstBreak <= lim) ? full.slice(0, firstBreak) : full.slice(0, lim).replace(/\s+\S*$/, '');
+    var cap = h('p', { class: 'igcap' }, h('strong', { class: 'igname', text: pr.name }), ' ');
+    igText(cap, shown);
+    if (!isOpen) {
+      add(cap, ' … ');
+      add(cap, h('button', { class: 'igmore', type: 'button', text: 'mehr', onclick: function () { saveDraft(); openCap[p.id] = true; render(); } }));
+    }
+    return cap;
+  }
+  function igDate(p) {
+    var d = isoDate(eff(p).datum);
+    return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  }
   function mediaBlock(p) {
     var list = p.bilder || [];
     if (!list.length) return h('div');
     var cur = tabs[p.id] || 0; if (cur >= list.length) cur = 0;
-    var b = list[cur];
+    var b = list[cur], pr = prof();
     var box = h('div', { class: 'media' });
     if (list.length > 1) {
       var tb = h('div', { class: 'tabs', role: 'tablist' });
@@ -193,17 +237,37 @@
       });
       box.appendChild(tb);
     }
-    var frame = h('div', { class: 'frame ' + (b.typ === 'video' ? 'vid' : (b.format || 'f45')) });
+    var visual;
     if (b.typ === 'video') {
-      frame.appendChild(h('video', { src: mediaUrl(b.datei) + '#t=0.1', controls: true, playsinline: true, preload: 'metadata', 'aria-label': p.titel }));
+      visual = h('video', { src: mediaUrl(b.datei) + '#t=0.1', controls: true, playsinline: true, preload: 'metadata', 'aria-label': p.titel });
     } else {
-      var img = h('img', { src: mediaUrl(b.datei), alt: 'Vorschau ' + b.label + ': ' + p.titel, loading: 'lazy', tabindex: '0', title: 'Zum Vergrößern tippen',
+      visual = h('img', { src: mediaUrl(b.datei), alt: 'Vorschau ' + b.label + ': ' + p.titel, loading: 'lazy', tabindex: '0', title: 'Zum Vergrößern tippen',
         onclick: function () { lightbox(mediaUrl(b.datei)); }, onkeydown: function (e) { if (e.key === 'Enter') lightbox(mediaUrl(b.datei)); } });
-      frame.appendChild(img);
     }
-    box.appendChild(frame);
-    if (b.typ !== 'video') box.appendChild(h('p', { class: 'small center', text: 'Zum Vergrößern aufs Bild tippen' }));
+    if (b.format === 'f916' && b.typ !== 'video') {
+      // Story wie bei Instagram
+      box.appendChild(h('div', { class: 'igstory' }, visual,
+        h('div', { class: 'igsttop' }, h('div', { class: 'igprog' }, h('span')),
+          h('div', { class: 'igsthead' }, avatar(true), h('strong', { text: pr.name }), h('span', { class: 'igago', text: 'Vorschau' })))));
+      box.appendChild(h('p', { class: 'small center', text: 'So erscheint die Story · zum Vergrößern aufs Bild tippen' }));
+      return box;
+    }
+    var card = h('article', { class: 'igpost', 'aria-label': 'Vorschau wie bei Instagram' },
+      h('header', { class: 'ighead' }, avatar(false), h('strong', { class: 'igname', text: pr.name }), icon('more', 'igic igdots')),
+      h('div', { class: 'igmedia ' + (b.typ === 'video' ? 'vid' : (b.format || 'f45')) }, visual),
+      h('div', { class: 'igact' }, icon('heart'), icon('comment'), icon('share'), h('span', { class: 'igsp' }), icon('save')),
+      igCaption(p),
+      h('p', { class: 'igdate', text: igDate(p) }));
+    box.appendChild(card);
+    box.appendChild(h('p', { class: 'small center', text: b.typ === 'video' ? 'So erscheint der Beitrag bei Instagram' : 'So erscheint der Beitrag bei Instagram · Bild antippen zum Vergrößern' }));
+    if (p.hinweis) box.appendChild(h('p', { class: 'small note', text: p.hinweis }));
     return box;
+  }
+  function kundenInfo() {
+    var k = D.kundeninfo;
+    if (!k || !k.punkte || !k.punkte.length) return null;
+    return h('section', { class: 'kinfo' }, h('h3', { text: k.titel || 'Von dir bereitgestellte Informationen:' }),
+      h('ul', {}, k.punkte.map(function (t) { return h('li', { text: t }); })));
   }
   function terminBlock(p) {
     var e = eff(p), off = p.story_uhr ? (parseInt(p.story_uhr.slice(0, 2), 10) * 60 + parseInt(p.story_uhr.slice(3), 10)) - (parseInt(p.uhr.slice(0, 2), 10) * 60 + parseInt(p.uhr.slice(3), 10)) : 0;
@@ -283,6 +347,7 @@
     var next = p.status === 'frei' && idx < D.posts.length ? h('button', { class: 'btn primary', type: 'button', text: idx + 1 < D.posts.length ? 'Weiter zum nächsten Beitrag →' : 'Weiter zur Übersicht →', onclick: function () { go(idx + 1); } }) : null;
     return h('main', { class: 'wrap post', id: 'main' },
       (idx === 0 && D.intro) ? introBox() : null,
+      idx === 0 ? kundenInfo() : null,
       p.woche ? h('p', { class: 'woche', text: p.woche }) : null,
       h('p', { class: 'kicker', text: p.label || '' }),
       h('h2', { text: p.titel }),
@@ -290,8 +355,6 @@
         h('div', { class: 'colm' }, mediaBlock(p)),
         h('div', { class: 'colt' },
           terminBlock(p),
-          h('section', { class: 'textbox' }, h('h3', { text: 'Text zum Beitrag' }), h('p', { class: 'caption', text: p.caption }),
-            p.hinweis ? h('p', { class: 'small', text: p.hinweis }) : null),
           h('section', { class: 'decide' }, h('h3', { text: 'Deine Entscheidung' }), banner,
             h('div', { class: 'btnrow' }, okBtn, backBtn),
             h('label', { class: 'lbl', for: 'ctext', text: 'Kommentar oder Änderungswunsch (optional)' }), ta, nm,
@@ -322,6 +385,7 @@
       h('h2', { text: all ? 'Alles freigegeben. Danke!' : 'Das ist der Stand' }),
       h('p', { class: 'lead', text: z.frei + ' von ' + z.gesamt + ' freigegeben' + (z.zurueck ? ', ' + z.zurueck + ' zurückgestellt' : '') + (z.offen ? ', ' + z.offen + ' noch offen' : '') + '.' }),
       rows,
+      kundenInfo(),
       (D.hinweise && D.hinweise.length) ? h('section', { class: 'note' }, h('h3', { text: 'Gut zu wissen' }), h('ul', {}, D.hinweise.map(function (t) { return h('li', { text: t }); }))) : null,
       h('section', { class: 'decide' }, h('h3', { text: 'Nachricht an uns' }), gt, nm,
         h('div', { class: 'tbtns' }, h('button', { class: 'btn primary', type: 'button', text: 'Nachricht senden', onclick: function () {

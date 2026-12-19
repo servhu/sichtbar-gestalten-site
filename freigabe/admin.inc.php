@@ -91,6 +91,7 @@ if ($a === 'admin_beitraege') {
         $inh['posts'][$i]['rev'] = compute_rev($inh['posts'][$i], $aslug);
     }
     if (!empty($inh['logo']) && !is_file(kdir($aslug) . '/medien/' . $inh['logo'])) fail('Logo-Datei fehlt.');
+    if (!empty($inh['profil']['bild']) && !is_file(kdir($aslug) . '/medien/' . $inh['profil']['bild'])) fail('Profilbild fehlt.');
     $res = locked($aslug, function () use ($aslug, $inh) {
         write_json(kdir($aslug) . '/posts.json', $inh);
         $state = load_state($aslug);
