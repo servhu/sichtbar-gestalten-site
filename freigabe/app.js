@@ -150,6 +150,8 @@
   }
   function render() {
     var main = idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary();
+    var cp = idx < D.posts.length ? D.posts[idx] : null;
+    document.body.classList.toggle('ist-frei', !!(cp && cp.status === 'frei' && !cp.geaendert));
     app.replaceChildren(header(), stepNav(), main, footer(), bottomBar());
   }
   function go(i) {

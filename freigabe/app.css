@@ -164,3 +164,10 @@ h3{font-size:1.05rem;font-weight:800;margin-bottom:.5rem}
 .kinfo ul{margin:0;padding-left:1.2rem}
 .kinfo li{margin:0 0 .45rem}
 .media .note{margin-top:.6rem}
+/* Freigegebener Beitrag: ganze Seite leicht grün */
+body{transition:background-color .35s}
+body.ist-frei{background:#e3f3e8}
+body.ist-frei .termin,body.ist-frei .note,body.ist-frei .textbox{background:#f1faf4}
+body.ist-frei .decide{background:#f7fcf8;border-color:#9fd3b0}
+body.ist-frei .bottombar{background:rgba(227,243,232,.96)}
+body.ist-frei .tab:not(.on){background:#f7fcf8}
