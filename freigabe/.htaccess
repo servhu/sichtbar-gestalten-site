@@ -1,0 +1,9 @@
+# Freigabe-Seiten: /freigabe/<kunde> wird von index.php bedient
+Options -Indexes
+DirectoryIndex index.php
+RewriteEngine On
+RewriteBase /freigabe/
+RewriteRule ^([a-z0-9][a-z0-9-]*)/?$ index.php?k=$1 [L,QSA]
+<FilesMatch "(\.inc\.php|\.json|\.jsonl|\.lock|\.bak|\.md)$">
+  Require all denied
+</FilesMatch>

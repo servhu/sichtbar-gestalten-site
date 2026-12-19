@@ -1,0 +1,174 @@
+<?php
+// Verwaltung der Freigabe-Seiten (nur mit Token). Wird von index.php eingebunden, nie direkt aufgerufen.
+if (!defined('ADMIN_SHA')) { http_response_code(404); exit; }
+
+$ark = 'admin|' . client_ip();
+if (count(rl_hits($ark, 900)) >= 10) fail('Zu viele Versuche.', 429);
+$tok = (string)($_SERVER['HTTP_X_TOKEN'] ?? '');
+if ($tok === '' || !hash_equals(ADMIN_SHA, hash('sha256', $tok))) { rl_add($ark, 900); usleep(500000); http_response_code(404); header('Content-Type: text/plain'); echo 'Nicht gefunden.'; exit; }
+
+$aslug = strtolower((string)($_GET['k'] ?? ($_POST['k'] ?? '')));
+$in = [];
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false) {
+    $in = body_json();
+    if ($aslug === '' && isset($in['k'])) $aslug = strtolower((string)$in['k']);
+}
+
+function need_slug($aslug) {
+    if (!valid_slug($aslug)) fail('Kunde fehlt oder ungültig (k=...).');
+    return $aslug;
+}
+function need_kunde($aslug) {
+    need_slug($aslug);
+    $c = config();
+    if (!isset($c['kunden'][$aslug])) fail('Kunde nicht angelegt.', 404);
+    return $c;
+}
+function scan_forbidden($path, $ext) {
+    // Keine Metadaten/Siegel: C2PA/JUMBF und XMP ablehnen; bei Bildern auch EXIF in den ersten 64 KB
+    $fp = fopen($path, 'rb'); $prev = '';
+    $first = true;
+    while (!feof($fp)) {
+        $chunk = fread($fp, 1048576);
+        if ($chunk === false) break;
+        $buf = $prev . $chunk;
+        if (stripos($buf, 'c2pa') !== false || stripos($buf, 'jumb') !== false || stripos($buf, 'ns.adobe.com/xap') !== false) { fclose($fp); return 'enthält ein C2PA-/XMP-Siegel'; }
+        if ($first && $ext !== 'mp4' && (strpos(substr($buf, 0, 65536), "Exif\0\0") !== false || strpos(substr($buf, 0, 65536), 'eXIf') !== false)) { fclose($fp); return 'enthält EXIF-Daten'; }
+        $first = false;
+        $prev = substr($buf, -16);
+    }
+    fclose($fp);
+    return '';
+}
+function compute_rev($p, $slug) {
+    $core = $p; unset($core['rev'], $core['status'], $core['kommentare'], $core['geaendert'], $core['status_ts'], $core['wunsch']);
+    $h = [json_encode($core, JSON_UNESCAPED_UNICODE)];
+    foreach (($p['bilder'] ?? []) as $b) { $f = kdir($slug) . '/medien/' . $b['datei']; $h[] = is_file($f) ? md5_file($f) : 'fehlt'; }
+    return substr(hash('sha256', implode('|', $h)), 0, 12);
+}
+
+$a = (string)($_GET['a'] ?? '');
+
+if ($a === 'admin_info') {
+    $cfgFile = dirname(__DIR__, 2) . '/kontakt-config.php';
+    jout(['ok' => true, 'php' => PHP_VERSION, 'upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size'),
+        'max_execution_time' => ini_get('max_execution_time'), 'ablage' => sw((string)realpath(data_dir()), (string)realpath(__DIR__)) ? 'im Webordner (gesperrt)' : 'ausserhalb des Webordners',
+        'smtp_konfig' => is_file($cfgFile), 'kunden' => array_keys(config()['kunden']), 'zeit' => date('c')]);
+}
+
+if ($a === 'admin_kunde') {
+    need_slug($aslug);
+    $c = config();
+    $k = $c['kunden'][$aslug] ?? [];
+    if (isset($in['name'])) $k['name'] = clip($in['name'], 80);
+    if (!empty($in['passwort'])) {
+        if (strlen((string)$in['passwort']) < 6) fail('Passwort zu kurz.');
+        $k['hash'] = password_hash((string)$in['passwort'], PASSWORD_DEFAULT);
+    }
+    if (isset($in['notify']) && is_array($in['notify'])) { $k['notify'] = []; foreach ($in['notify'] as $m) if (filter_var($m, FILTER_VALIDATE_EMAIL)) $k['notify'][] = $m; }
+    if (empty($k['name'])) fail('Name fehlt.');
+    if (empty($k['hash'])) fail('Passwort fehlt.');
+    $c['kunden'][$aslug] = $k; save_config($c);
+    jout(['ok' => true, 'kunde' => $aslug, 'name' => $k['name'], 'notify' => $k['notify'] ?? []]);
+}
+
+if ($a === 'admin_beitraege') {
+    need_kunde($aslug);
+    $inh = $in['inhalt'] ?? null;
+    if (!is_array($inh) || !isset($inh['posts']) || !is_array($inh['posts'])) fail('inhalt.posts fehlt.');
+    $ids = [];
+    foreach ($inh['posts'] as $i => $p) {
+        $id = (string)($p['id'] ?? '');
+        if (!preg_match('/^[a-z0-9][a-z0-9-]{0,30}$/', $id) || $id === 'allgemein' || isset($ids[$id])) fail("Beitrag $i: id ungültig oder doppelt.");
+        $ids[$id] = true;
+        foreach (['titel', 'datum', 'uhr', 'caption'] as $f) if (!isset($p[$f]) || $p[$f] === '') fail("Beitrag $id: Feld $f fehlt.");
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['datum']) || !preg_match('/^\d{2}:\d{2}$/', $p['uhr'])) fail("Beitrag $id: datum/uhr Format.");
+        foreach (($p['bilder'] ?? []) as $b) {
+            if (!isset($b['datei']) || !is_file(kdir($aslug) . '/medien/' . $b['datei'])) fail("Beitrag $id: Datei fehlt: " . ($b['datei'] ?? '?'));
+        }
+        $inh['posts'][$i]['rev'] = compute_rev($inh['posts'][$i], $aslug);
+    }
+    if (!empty($inh['logo']) && !is_file(kdir($aslug) . '/medien/' . $inh['logo'])) fail('Logo-Datei fehlt.');
+    $res = locked($aslug, function () use ($aslug, $inh) {
+        write_json(kdir($aslug) . '/posts.json', $inh);
+        $state = load_state($aslug);
+        add_event($state, 'inhalt', '', 'Inhalt aktualisiert', count($inh['posts']) . ' Beiträge', 'wir');
+        save_state($aslug, $state);
+        return counts($inh, $state);
+    });
+    jout(['ok' => true, 'zahlen' => $res]);
+}
+
+if ($a === 'admin_upload') {
+    need_kunde($aslug);
+    if (empty($_FILES['f'])) fail('Keine Datei empfangen (PHP-Limit? post_max_size=' . ini_get('post_max_size') . ', upload_max_filesize=' . ini_get('upload_max_filesize') . ').');
+    $dir = kdir($aslug) . '/medien';
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $f = $_FILES['f']; $names = is_array($f['name']) ? $f['name'] : [$f['name']];
+    $out = [];
+    foreach ($names as $i => $n) {
+        $tmp = is_array($f['tmp_name']) ? $f['tmp_name'][$i] : $f['tmp_name'];
+        $err = is_array($f['error']) ? $f['error'][$i] : $f['error'];
+        $size = is_array($f['size']) ? $f['size'][$i] : $f['size'];
+        $base = strtolower(basename((string)$n));
+        if ($err !== UPLOAD_ERR_OK) { $out[] = ['datei' => $base, 'ok' => false, 'grund' => 'Upload-Fehler ' . $err . ' (Limit ' . ini_get('upload_max_filesize') . ')']; continue; }
+        if (!preg_match('/^[a-z0-9][a-z0-9._-]{0,80}\.(jpg|jpeg|png|webp|mp4)$/', $base, $m)) { $out[] = ['datei' => $base, 'ok' => false, 'grund' => 'Name oder Typ nicht erlaubt']; continue; }
+        if ($size > MAX_UPLOAD) { $out[] = ['datei' => $base, 'ok' => false, 'grund' => 'zu groß']; continue; }
+        $why = scan_forbidden($tmp, $m[1]);
+        if ($why !== '') { $out[] = ['datei' => $base, 'ok' => false, 'grund' => $why]; continue; }
+        if (!move_uploaded_file($tmp, $dir . '/' . $base)) { $out[] = ['datei' => $base, 'ok' => false, 'grund' => 'Speichern fehlgeschlagen']; continue; }
+        $out[] = ['datei' => $base, 'ok' => true, 'bytes' => $size, 'md5' => md5_file($dir . '/' . $base)];
+    }
+    jout(['ok' => true, 'dateien' => $out]);
+}
+
+if ($a === 'admin_loeschen') {
+    need_kunde($aslug);
+    $d = (string)($in['datei'] ?? '');
+    if (!preg_match('/^[a-z0-9][a-z0-9._-]{0,80}$/', $d)) fail('Dateiname ungültig.');
+    $p = kdir($aslug) . '/medien/' . $d;
+    jout(['ok' => is_file($p) && unlink($p)]);
+}
+
+if ($a === 'admin_ereignisse') {
+    need_kunde($aslug);
+    $seit = (int)($_GET['seit'] ?? 0);
+    $posts = load_posts($aslug); $state = load_state($aslug);
+    $ev = [];
+    foreach ($state['ereignisse'] as $e) if ($e['id'] > $seit) { $e['zeit'] = de_datum($e['ts']); $ev[] = $e; }
+    $pp = [];
+    foreach ($posts['posts'] as $p) {
+        list($st, $geaendert) = effective_status($p, $state);
+        $w = $state['termine'][$p['id']] ?? null;
+        $pp[] = ['id' => $p['id'], 'label' => $p['label'] ?? '', 'titel' => $p['titel'], 'status' => $st ?: 'offen', 'seit_aenderung_offen' => $geaendert,
+            'vorschlag' => $p['datum'] . ' ' . $p['uhr'], 'wunsch' => $w ? $w['datum'] . ' ' . $w['uhr'] : null];
+    }
+    jout(['ok' => true, 'zahlen' => counts($posts, $state), 'letzter_login' => isset($state['letzter_login']) ? de_datum($state['letzter_login']) : null,
+        'beitraege' => $pp, 'neue_ereignisse' => $ev, 'letzte_ereignis_id' => $state['next'] - 1, 'kommentare' => $state['kommentare']]);
+}
+
+if ($a === 'admin_antwort') {
+    need_kunde($aslug);
+    $pid = (string)($in['post'] ?? ''); $text = clip($in['text'] ?? '', 2000);
+    if ($text === '') fail('Text fehlt.');
+    $posts = load_posts($aslug);
+    if ($pid !== 'allgemein' && !post_by_id($posts, $pid)) fail('Beitrag unbekannt.');
+    $r = locked($aslug, function () use ($aslug, $pid, $text) {
+        $state = load_state($aslug); $kid = $state['next']++;
+        $state['kommentare'][] = ['id' => $kid, 'post' => $pid, 'art' => 'wir', 'text' => $text, 'name' => 'sichtbar gestalten', 'ts' => time(), 'aktion' => 'antwort'];
+        save_state($aslug, $state); return $kid;
+    });
+    jout(['ok' => true, 'id' => $r]);
+}
+
+if ($a === 'admin_reset') {
+    // Testlauf beenden: Stand sichern und leeren (Beitraege und Bilder bleiben)
+    need_kunde($aslug);
+    locked($aslug, function () use ($aslug) {
+        $f = kdir($aslug) . '/state.json';
+        if (is_file($f)) rename($f, kdir($aslug) . '/state-' . date('Ymd-His') . '.json.bak');
+    });
+    jout(['ok' => true]);
+}
+
+fail('Unbekannte Verwaltungsaktion.', 404);

@@ -1,0 +1,392 @@
+<?php
+// Freigabe-Seiten fuer Kunden (sichtbar gestalten): Beitraege ansehen, einzeln freigeben oder zurueckstellen, kommentieren.
+// Im Repo liegt nur Code. Passwoerter, Beitraege, Bilder und Kommentare liegen NUR auf dem Server (siehe data_dir()).
+// Laeuft mit PHP 7.2+ (bewusst ohne match/str_contains/Pfeilfunktionen).
+//
+// Kundenseite:  /freigabe/<kunde>            (Passwort, danach Beitraege)
+// Verwaltung:   index.php?a=admin_...        (Kopfzeile X-Token, siehe README.md)
+
+const ADMIN_SHA = '71d8fa729e7157984aa5fb5e67c3876a7b6987e5f4a46d7bfa17cec66a77a448'; // sha256 des Verwaltungs-Tokens
+const COOKIE_DAYS = 30;
+const MAX_UPLOAD = 62914560; // 60 MB je Datei
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+header('X-Robots-Tag: noindex, nofollow, noarchive');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('X-Frame-Options: DENY');
+
+function sw($s, $p) { return substr($s, 0, strlen($p)) === $p; }
+function jout($data, $code = 200) {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+function fail($msg, $code = 400) { jout(['ok' => false, 'message' => $msg], $code); }
+function is_https() {
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+}
+function clip($v, $max) {
+    $v = trim((string)$v);
+    $v = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $v);
+    if ($v === null) $v = '';
+    return function_exists('mb_substr') ? mb_substr($v, 0, $max) : substr($v, 0, $max);
+}
+
+// ---------- Ablage ----------
+function data_dir() {
+    static $d = null;
+    if ($d !== null) return $d;
+    $cands = [];
+    $env = getenv('FREIGABE_DATA');
+    if ($env) $cands[] = $env;
+    $cands[] = dirname(__DIR__, 2) . '/freigabe-daten'; // neben httpdocs, nicht per Web erreichbar
+    $cands[] = __DIR__ . '/_daten';                      // Ausweichort, wird per .htaccess gesperrt
+    foreach ($cands as $c) {
+        if ((is_dir($c) || @mkdir($c, 0750, true)) && is_writable($c)) {
+            $d = $c;
+            $rp = realpath($c);
+            if ($rp !== false && sw($rp, realpath(__DIR__))) {
+                @file_put_contents($c . '/.htaccess', "Require all denied\nOptions -Indexes\n");
+            }
+            return $d;
+        }
+    }
+    fail('Die Ablage ist nicht beschreibbar.', 500);
+}
+function read_json($file, $default = []) {
+    if (!is_file($file)) return $default;
+    $d = json_decode((string)file_get_contents($file), true);
+    return is_array($d) ? $d : $default;
+}
+function write_json($file, $data) {
+    $dir = dirname($file);
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $tmp = $file . '.tmp' . getmypid();
+    file_put_contents($tmp, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    rename($tmp, $file);
+}
+function valid_slug($s) { return (bool)preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $s); }
+function kdir($slug) { return data_dir() . '/kunden/' . $slug; }
+function config() {
+    $f = data_dir() . '/config.json';
+    $c = read_json($f, []);
+    if (empty($c['secret'])) { $c['secret'] = bin2hex(random_bytes(32)); $c['kunden'] = $c['kunden'] ?? []; write_json($f, $c); }
+    if (!isset($c['kunden']) || !is_array($c['kunden'])) $c['kunden'] = [];
+    return $c;
+}
+function save_config($c) { write_json(data_dir() . '/config.json', $c); }
+function locked($slug, $fn) {
+    $dir = kdir($slug);
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $fp = fopen($dir . '/.lock', 'c');
+    flock($fp, LOCK_EX);
+    try { $r = $fn(); } finally { flock($fp, LOCK_UN); fclose($fp); }
+    return $r;
+}
+function load_state($slug) {
+    $s = read_json(kdir($slug) . '/state.json', []);
+    foreach (['posts', 'kommentare', 'ereignisse'] as $k) if (!isset($s[$k]) || !is_array($s[$k])) $s[$k] = [];
+    if (!isset($s['termine']) || !is_array($s['termine'])) $s['termine'] = [];
+    if (empty($s['next'])) $s['next'] = 1;
+    return $s;
+}
+function save_state($slug, $s) { write_json(kdir($slug) . '/state.json', $s); }
+function load_posts($slug) {
+    $p = read_json(kdir($slug) . '/posts.json', []);
+    if (!isset($p['posts']) || !is_array($p['posts'])) $p['posts'] = [];
+    return $p;
+}
+
+// ---------- Schutz vor Raten ----------
+function rl_file($key) { return sys_get_temp_dir() . '/sg-frg-' . hash('sha256', $key . 'sgfrg') . '.txt'; }
+function rl_hits($key, $win) {
+    $now = time(); $hits = [];
+    $f = rl_file($key);
+    if (is_file($f)) foreach (explode("\n", (string)file_get_contents($f)) as $t) if ($t !== '' && (int)$t > $now - $win) $hits[] = (int)$t;
+    return $hits;
+}
+function rl_add($key, $win) { $h = rl_hits($key, $win); $h[] = time(); @file_put_contents(rl_file($key), implode("\n", $h)); }
+function rl_clear($key) { @unlink(rl_file($key)); }
+foreach (glob(sys_get_temp_dir() . '/sg-frg-*.txt') ?: [] as $f) if (@filemtime($f) < time() - 3600) @unlink($f);
+
+// ---------- Anmeldung ----------
+function cookie_name($slug) { return 'sgf_' . str_replace('-', '_', $slug); }
+function pwfp($k) { return substr(hash('sha256', (string)($k['hash'] ?? '')), 0, 16); }
+function cookie_sig($slug, $k, $secret, $exp) { return hash_hmac('sha256', $slug . '|' . $exp . '|' . pwfp($k), $secret); }
+function set_login_cookie($slug, $k, $secret) {
+    $exp = time() + COOKIE_DAYS * 86400;
+    $v = $exp . '.' . cookie_sig($slug, $k, $secret, $exp);
+    header('Set-Cookie: ' . cookie_name($slug) . '=' . $v . '; Expires=' . gmdate('D, d M Y H:i:s', $exp) . ' GMT; Max-Age=' . (COOKIE_DAYS * 86400) . '; Path=/freigabe/; HttpOnly; SameSite=Lax' . (is_https() ? '; Secure' : ''), false);
+}
+function clear_login_cookie($slug) {
+    header('Set-Cookie: ' . cookie_name($slug) . '=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/freigabe/; HttpOnly; SameSite=Lax' . (is_https() ? '; Secure' : ''), false);
+}
+function logged_in($slug, $k, $secret) {
+    $c = $_COOKIE[cookie_name($slug)] ?? '';
+    if (!preg_match('/^(\d{9,12})\.([a-f0-9]{64})$/', $c, $m)) return false;
+    if ((int)$m[1] < time()) return false;
+    return hash_equals(cookie_sig($slug, $k, $secret, $m[1]), $m[2]);
+}
+function client_ip() { return $_SERVER['REMOTE_ADDR'] ?? ''; }
+function body_json() {
+    $raw = file_get_contents('php://input');
+    $d = json_decode((string)$raw, true);
+    return is_array($d) ? $d : [];
+}
+function require_xhr() {
+    if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'sgf') fail('Ungültige Anfrage.', 400);
+}
+
+// ---------- Mail an uns ----------
+function smtp_send($c, $to, $subject, $body) {
+    $remote = ($c['secure'] === 'ssl' ? 'ssl://' : '') . $c['host'] . ':' . $c['port'];
+    $fp = @stream_socket_client($remote, $en, $es, 15);
+    if (!$fp) return false;
+    stream_set_timeout($fp, 15);
+    $read = function () use ($fp) { $r = ''; while (($l = fgets($fp, 515)) !== false) { $r .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $r; };
+    $cmd = function ($s, $ok) use ($fp, $read) { fwrite($fp, $s . "\r\n"); return sw($read(), $ok); };
+    if (!sw($read(), '220')) return false;
+    if (!$cmd('EHLO sichtbar-gestalten.de', '250')) return false;
+    if ($c['secure'] === 'tls') {
+        if (!$cmd('STARTTLS', '220') || !stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) return false;
+        if (!$cmd('EHLO sichtbar-gestalten.de', '250')) return false;
+    }
+    if (!$cmd('AUTH LOGIN', '334') || !$cmd(base64_encode($c['user']), '334') || !$cmd(base64_encode($c['pass']), '235')) return false;
+    if (!$cmd('MAIL FROM:<' . $c['from'] . '>', '250') || !$cmd('RCPT TO:<' . $to . '>', '250') || !$cmd('DATA', '354')) return false;
+    $h = "From: sichtbar gestalten Freigabe <{$c['from']}>\r\nTo: <$to>\r\nSubject: $subject\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n";
+    fwrite($fp, $h . "\r\n" . chunk_split(base64_encode($body)) . "\r\n.\r\n");
+    $ok = sw($read(), '250');
+    fwrite($fp, "QUIT\r\n"); fclose($fp);
+    return $ok;
+}
+function notify_mail($recipients, $subjectPlain, $body) {
+    $cfgFile = dirname(__DIR__, 2) . '/kontakt-config.php';
+    $cfg = is_file($cfgFile) ? @include $cfgFile : null;
+    $subject = '=?UTF-8?B?' . base64_encode($subjectPlain) . '?=';
+    $ok = false;
+    foreach ($recipients as $to) {
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) continue;
+        if (is_array($cfg) && isset($cfg['host'], $cfg['port'], $cfg['secure'], $cfg['user'], $cfg['pass'], $cfg['from'])) {
+            $r = smtp_send($cfg, $to, $subject, $body);
+        } else {
+            $from = 'mail@sichtbar-gestalten.de';
+            $h = "From: sichtbar gestalten Freigabe <$from>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+            $r = @mail($to, $subject, chunk_split(base64_encode($body)), $h, '-f' . $from);
+        }
+        $ok = $ok || $r;
+    }
+    return $ok;
+}
+function recipients_for($c, $slug) {
+    $n = $c['kunden'][$slug]['notify'] ?? [];
+    if (!is_array($n) || !$n) {
+        $cfgFile = dirname(__DIR__, 2) . '/kontakt-config.php';
+        $cfg = is_file($cfgFile) ? @include $cfgFile : null;
+        $n = [is_array($cfg) && !empty($cfg['to']) ? $cfg['to'] : 'mail@sichtbar-gestalten.de'];
+    }
+    return $n;
+}
+
+// ---------- Beitraege und Stand ----------
+function post_by_id($posts, $id) {
+    foreach ($posts['posts'] as $p) if (($p['id'] ?? '') === $id) return $p;
+    return null;
+}
+function effective_status($p, $state) {
+    $s = $state['posts'][$p['id']] ?? null;
+    if (!$s || empty($s['status'])) return [null, false];
+    if (($s['rev'] ?? '') !== ($p['rev'] ?? '')) return [null, true]; // seit der Entscheidung geaendert
+    return [$s['status'], false];
+}
+function counts($posts, $state) {
+    $c = ['gesamt' => count($posts['posts']), 'frei' => 0, 'zurueck' => 0, 'offen' => 0];
+    foreach ($posts['posts'] as $p) {
+        list($st) = effective_status($p, $state);
+        if ($st === 'frei') $c['frei']++; elseif ($st === 'zurueck') $c['zurueck']++; else $c['offen']++;
+    }
+    return $c;
+}
+function add_event(&$state, $typ, $post, $titel, $text, $name, $extra = []) {
+    $state['ereignisse'][] = array_merge(['id' => $state['next']++, 'ts' => time(), 'typ' => $typ, 'post' => $post, 'titel' => $titel, 'text' => $text, 'name' => $name], $extra);
+}
+function de_datum($ts) {
+    $tage = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+    $d = new DateTime('@' . $ts); $d->setTimezone(new DateTimeZone('Europe/Berlin'));
+    return $tage[(int)$d->format('w')] . ', ' . $d->format('d.m.Y, H:i') . ' Uhr';
+}
+
+// ---------- Aufruf ----------
+$a = (string)($_GET['a'] ?? '');
+$slug = strtolower((string)($_GET['k'] ?? ''));
+
+if (sw($a, 'admin_')) { require __DIR__ . '/admin.inc.php'; exit; }
+
+if ($slug === '' || !valid_slug($slug)) { page_404(); }
+$cfg = config();
+if (!isset($cfg['kunden'][$slug])) { page_404(); }
+$kunde = $cfg['kunden'][$slug];
+$secret = $cfg['secret'];
+
+function page_404() {
+    http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nicht gefunden</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;color:#141a2e"><h1>Diese Seite gibt es nicht.</h1></body></html>';
+    exit;
+}
+
+if ($a === '') {
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    $v = max((int)@filemtime(__DIR__ . '/app.js'), (int)@filemtime(__DIR__ . '/app.css'));
+    $name = htmlspecialchars((string)($kunde['name'] ?? 'Freigabe'), ENT_QUOTES, 'UTF-8');
+    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        . '<meta name="robots" content="noindex,nofollow,noarchive"><meta name="theme-color" content="#070a0f"><title>Freigabe · ' . $name . '</title>'
+        . '<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/freigabe/app.css?v=' . $v . '"></head>'
+        . '<body data-slug="' . htmlspecialchars($slug, ENT_QUOTES, 'UTF-8') . '" data-name="' . $name . '"><div id="app"></div>'
+        . '<noscript><p style="padding:1.5rem;font-family:system-ui,sans-serif">Diese Seite braucht JavaScript.</p></noscript>'
+        . '<script src="/freigabe/app.js?v=' . $v . '"></script></body></html>';
+    exit;
+}
+
+// Anmelden / Abmelden
+if ($a === 'login') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('Ungültige Anfrage.', 405);
+    require_xhr();
+    $rk = 'login|' . client_ip() . '|' . $slug;
+    if (count(rl_hits($rk, 900)) >= 6) fail('Zu viele Versuche. Bitte warte ein paar Minuten und versuche es dann noch einmal.', 429);
+    $in = body_json();
+    $pw = (string)($in['passwort'] ?? '');
+    if (!empty($kunde['hash']) && $pw !== '' && password_verify($pw, $kunde['hash'])) {
+        rl_clear($rk);
+        set_login_cookie($slug, $kunde, $secret);
+        locked($slug, function () use ($slug) { $s = load_state($slug); $s['letzter_login'] = time(); save_state($slug, $s); });
+        jout(['ok' => true]);
+    }
+    rl_add($rk, 900);
+    usleep(700000);
+    fail('Das Passwort stimmt nicht.', 401);
+}
+if ($a === 'logout') { clear_login_cookie($slug); jout(['ok' => true]); }
+
+// Ab hier nur mit Anmeldung
+if (!logged_in($slug, $kunde, $secret)) { fail('Bitte melde dich an.', 401); }
+
+if ($a === 'daten') {
+    $posts = load_posts($slug); $state = load_state($slug);
+    $out = [];
+    foreach ($posts['posts'] as $p) {
+        list($st, $geaendert) = effective_status($p, $state);
+        $p['status'] = $st; $p['geaendert'] = $geaendert;
+        $p['status_ts'] = $st ? ($state['posts'][$p['id']]['ts'] ?? null) : null;
+        $p['wunsch'] = null;
+        if (!empty($state['termine'][$p['id']]) && ($state['termine'][$p['id']]['rev'] ?? '') === ($p['rev'] ?? '')) $p['wunsch'] = $state['termine'][$p['id']];
+        $p['kommentare'] = [];
+        foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === $p['id']) $p['kommentare'][] = $k;
+        unset($p['rev']);
+        $out[] = $p;
+    }
+    $allg = [];
+    foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === 'allgemein') $allg[] = $k;
+    jout(['ok' => true, 'kunde' => ['name' => $kunde['name'] ?? ''], 'intro' => $posts['intro'] ?? '', 'stand' => $posts['stand'] ?? '', 'logo' => $posts['logo'] ?? '',
+        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
+}
+
+if ($a === 'medium') {
+    $f = (string)($_GET['f'] ?? '');
+    if (!preg_match('/^[a-z0-9][a-z0-9._-]{0,80}\.(jpg|jpeg|png|webp|mp4)$/', $f)) { http_response_code(404); exit; }
+    $path = kdir($slug) . '/medien/' . $f;
+    if (!is_file($path)) { http_response_code(404); exit; }
+    $ext = substr($f, strrpos($f, '.') + 1);
+    $types = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'mp4' => 'video/mp4'];
+    $size = filesize($path); $start = 0; $end = $size - 1;
+    header('Content-Type: ' . $types[$ext]);
+    header('Accept-Ranges: bytes');
+    header('Cache-Control: private, max-age=86400');
+    header('Content-Disposition: inline; filename="' . $f . '"');
+    if (!empty($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $m)) {
+        if ($m[1] !== '') { $start = (int)$m[1]; if ($m[2] !== '') $end = min((int)$m[2], $size - 1); }
+        elseif ($m[2] !== '') { $start = max(0, $size - (int)$m[2]); }
+        if ($start > $end || $start >= $size) { http_response_code(416); header('Content-Range: bytes */' . $size); exit; }
+        http_response_code(206);
+        header('Content-Range: bytes ' . $start . '-' . $end . '/' . $size);
+    }
+    header('Content-Length: ' . ($end - $start + 1));
+    $fp = fopen($path, 'rb'); fseek($fp, $start); $left = $end - $start + 1;
+    while ($left > 0 && !feof($fp)) { $chunk = fread($fp, min(65536, $left)); if ($chunk === false) break; echo $chunk; $left -= strlen($chunk); }
+    fclose($fp);
+    exit;
+}
+
+if ($a === 'aktion' || $a === 'kommentar') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('Ungültige Anfrage.', 405);
+    require_xhr();
+    $in = body_json();
+    $pid = (string)($in['post'] ?? '');
+    $text = clip($in['text'] ?? '', 2000);
+    $name = clip($in['name'] ?? '', 60);
+    $aktion = $a === 'aktion' ? (string)($in['aktion'] ?? '') : 'kommentar';
+    if (!in_array($aktion, ['freigeben', 'zurueckstellen', 'zuruecknehmen', 'kommentar', 'termin'], true)) fail('Unbekannte Aktion.');
+    $wDatum = ''; $wUhr = '';
+    if ($aktion === 'termin') {
+        $wDatum = (string)($in['datum'] ?? ''); $wUhr = (string)($in['uhr'] ?? '');
+        if ($wDatum !== '' || $wUhr !== '') {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $wDatum) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $wUhr)) fail('Bitte wähle Datum und Uhrzeit.');
+            $dt = DateTime::createFromFormat('Y-m-d H:i', $wDatum . ' ' . $wUhr, new DateTimeZone('Europe/Berlin'));
+            if (!$dt || $dt->format('Y-m-d') !== $wDatum) fail('Das Datum ist ungültig.');
+            if ($dt->getTimestamp() < time() + 1800) fail('Der Termin muss in der Zukunft liegen.');
+            if ($dt->getTimestamp() > time() + 400 * 86400) fail('Der Termin liegt zu weit in der Zukunft.');
+        }
+    }
+    $posts = load_posts($slug);
+    if ($pid === 'allgemein') { if ($aktion !== 'kommentar') fail('Unbekannter Beitrag.'); $p = ['id' => 'allgemein', 'titel' => 'Allgemeine Nachricht', 'label' => '']; }
+    else { $p = post_by_id($posts, $pid); if (!$p) fail('Unbekannter Beitrag.'); }
+    if ($aktion === 'kommentar' && $text === '') fail('Bitte schreibe einen Text.');
+    $res = locked($slug, function () use ($slug, $p, $pid, $aktion, $text, $name, $posts, $wDatum, $wUhr) {
+        $state = load_state($slug);
+        $typ = $aktion === 'freigeben' ? 'freigabe' : ($aktion === 'zurueckstellen' ? 'zurueck' : ($aktion === 'zuruecknehmen' ? 'zuruecknahme' : ($aktion === 'termin' ? 'termin' : 'kommentar')));
+        if ($aktion === 'termin') {
+            if ($wDatum === '') unset($state['termine'][$pid]);
+            else $state['termine'][$pid] = ['datum' => $wDatum, 'uhr' => $wUhr, 'rev' => $p['rev'] ?? '', 'ts' => time(), 'name' => $name];
+            // Wurde der Beitrag schon freigegeben, muss der neue Termin erneut freigegeben werden
+            if (!empty($state['posts'][$pid]['status']) && $state['posts'][$pid]['status'] === 'frei') $state['posts'][$pid] = ['status' => null, 'rev' => $p['rev'] ?? '', 'ts' => time(), 'name' => $name];
+        } elseif ($aktion !== 'kommentar') {
+            $state['posts'][$pid] = ['status' => $aktion === 'freigeben' ? 'frei' : ($aktion === 'zurueckstellen' ? 'zurueck' : null), 'rev' => $p['rev'] ?? '', 'ts' => time(), 'name' => $name];
+        }
+        $kid = null;
+        if ($text !== '') {
+            $kid = $state['next']++;
+            $state['kommentare'][] = ['id' => $kid, 'post' => $pid, 'art' => 'kunde', 'text' => $text, 'name' => $name, 'ts' => time(), 'aktion' => $typ];
+        }
+        add_event($state, $typ, $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $text, $name, $aktion === 'termin' ? ['datum' => $wDatum, 'uhr' => $wUhr] : []);
+        save_state($slug, $state);
+        return ['state' => $state, 'typ' => $typ];
+    });
+    $state = $res['state']; $z = counts($posts, $state);
+    $cfg2 = config(); $kn = $cfg2['kunden'][$slug]['name'] ?? $slug;
+    $titel = trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? ''));
+    $was = ['freigabe' => 'freigegeben', 'zurueck' => 'zurückgestellt', 'zuruecknahme' => 'auf „offen“ zurückgesetzt', 'kommentar' => 'kommentiert', 'termin' => 'mit neuem Termin versehen'][$res['typ']];
+    // Termin, wie er jetzt gilt (Wunsch des Kunden oder unser Vorschlag)
+    $tw = $state['termine'][$pid] ?? null;
+    $terminZeile = '';
+    if ($pid !== 'allgemein') {
+        $tag = function ($d) { $t = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag']; $x = DateTime::createFromFormat('Y-m-d', $d); return $x ? $t[(int)$x->format('w')] . ', ' . $x->format('d.m.Y') : $d; };
+        $terminZeile = $tw ? 'Termin (Wunsch des Kunden): ' . $tag($tw['datum']) . ', ' . $tw['uhr'] . " Uhr\r\n"
+            : 'Termin (unser Vorschlag): ' . $tag((string)($p['datum'] ?? '')) . ', ' . ($p['uhr'] ?? '') . " Uhr\r\n";
+    }
+    $body = "$kn: $titel wurde $was.\r\n"
+        . $terminZeile
+        . ($name !== '' ? "Von: $name\r\n" : '')
+        . ($text !== '' ? "\r\nKommentar:\r\n" . str_replace(["\r\n", "\n"], "\r\n", $text) . "\r\n" : '')
+        . "\r\nStand: {$z['frei']} von {$z['gesamt']} freigegeben, {$z['zurueck']} zurückgestellt, {$z['offen']} offen.\r\n"
+        . 'Zeit: ' . de_datum(time()) . "\r\n";
+    $subj = "Freigabe $kn: " . ($p['label'] ?? 'Nachricht') . ' ' . $was;
+    $ok = notify_mail(recipients_for($cfg2, $slug), $subj, $body);
+    jout(['ok' => true, 'benachrichtigt' => $ok, 'zahlen' => $z]);
+}
+
+fail('Unbekannte Anfrage.', 404);
