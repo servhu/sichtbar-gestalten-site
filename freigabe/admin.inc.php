@@ -150,6 +150,13 @@ if ($a === 'admin_upload_teil') {
     jout(['ok' => true, 'datei' => $base, 'bytes' => filesize_safe($dir . '/' . $base), 'md5' => $have]);
 }
 
+// Testsitzung für den Abnahmetest (nur mit Admin-Token, 2 Stunden gültig, kein Passwort nötig)
+if ($a === 'admin_testsitzung') {
+    $c = need_kunde($aslug);
+    $exp = time() + 7200;
+    jout(['ok' => true, 'cookie' => cookie_name($aslug) . '=' . $exp . '.' . cookie_sig($aslug, $c['kunden'][$aslug], $c['secret'], $exp), 'gueltig_bis' => de_datum($exp)]);
+}
+
 if ($a === 'admin_loeschen') {
     need_kunde($aslug);
     $d = (string)($in['datei'] ?? '');
