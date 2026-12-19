@@ -24,6 +24,8 @@ function need_kunde($aslug) {
     if (!isset($c['kunden'][$aslug])) fail('Kunde nicht angelegt.', 404);
     return $c;
 }
+function filesize_safe($p) { clearstatcache(true, $p); return is_file($p) ? (int)filesize($p) : 0; }
+
 function scan_forbidden($path, $ext) {
     // Keine Metadaten/Siegel: C2PA/JUMBF und XMP ablehnen; bei Bildern auch EXIF in den ersten 64 KB
     $fp = fopen($path, 'rb'); $prev = '';
@@ -120,6 +122,32 @@ if ($a === 'admin_upload') {
         $out[] = ['datei' => $base, 'ok' => true, 'bytes' => $size, 'md5' => md5_file($dir . '/' . $base)];
     }
     jout(['ok' => true, 'dateien' => $out]);
+}
+
+// Upload in Teilen (für Hoster mit kleinem upload_max_filesize): roher Body, ?k=&name=&teil=0..&von=N&md5=<gesamt>
+if ($a === 'admin_upload_teil') {
+    need_kunde($aslug);
+    $base = strtolower(basename((string)($_GET['name'] ?? '')));
+    if (!preg_match('/^[a-z0-9][a-z0-9._-]{0,80}\.(jpg|jpeg|png|webp|mp4)$/', $base, $m)) fail('Name oder Typ nicht erlaubt.');
+    $teil = (int)($_GET['teil'] ?? -1); $von = (int)($_GET['von'] ?? 0);
+    if ($von < 1 || $von > 200 || $teil < 0 || $teil >= $von) fail('Teilangabe ungültig.');
+    $dir = kdir($aslug) . '/medien';
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $part = $dir . '/.' . $base . '.part';
+    $data = file_get_contents('php://input');
+    if ($data === false || $data === '') fail('Leerer Teil (post_max_size=' . ini_get('post_max_size') . ').');
+    if ($teil === 0) @unlink($part);
+    elseif (!is_file($part)) fail('Vorheriger Teil fehlt.');
+    if (filesize_safe($part) + strlen($data) > MAX_UPLOAD) { @unlink($part); fail('zu groß'); }
+    file_put_contents($part, $data, FILE_APPEND | LOCK_EX);
+    if ($teil < $von - 1) jout(['ok' => true, 'teil' => $teil, 'bytes_bisher' => filesize_safe($part)]);
+    $want = strtolower((string)($_GET['md5'] ?? ''));
+    $have = md5_file($part);
+    if ($want !== '' && $want !== $have) { @unlink($part); fail('Prüfsumme stimmt nicht.'); }
+    $why = scan_forbidden($part, $m[1]);
+    if ($why !== '') { @unlink($part); fail($why); }
+    if (!rename($part, $dir . '/' . $base)) { @unlink($part); fail('Speichern fehlgeschlagen.'); }
+    jout(['ok' => true, 'datei' => $base, 'bytes' => filesize_safe($dir . '/' . $base), 'md5' => $have]);
 }
 
 if ($a === 'admin_loeschen') {
