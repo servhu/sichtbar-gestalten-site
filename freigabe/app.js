@@ -262,6 +262,9 @@
       h('p', { class: 'igdate', text: igDate(p) }));
     box.appendChild(card);
     box.appendChild(h('p', { class: 'small center', text: b.typ === 'video' ? 'So erscheint der Beitrag bei Instagram' : 'So erscheint der Beitrag bei Instagram · Bild antippen zum Vergrößern' }));
+    var full = h('p', { class: 'caption' }); igText(full, p.caption || '');
+    box.appendChild(h('section', { class: 'textbox fulltext' }, h('h3', { text: 'Der komplette Text zum Beitrag' }),
+      h('p', { class: 'small', text: 'Bei Instagram ist er zuerst gekürzt und klappt mit „mehr“ auf. Bitte lies hier einmal alles.' }), full));
     if (p.hinweis) box.appendChild(h('p', { class: 'small note', text: p.hinweis }));
     return box;
   }

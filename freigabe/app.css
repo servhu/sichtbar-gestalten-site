@@ -171,3 +171,6 @@ body.ist-frei .termin,body.ist-frei .note,body.ist-frei .textbox{background:#f1f
 body.ist-frei .decide{background:#f7fcf8;border-color:#9fd3b0}
 body.ist-frei .bottombar{background:rgba(227,243,232,.96)}
 body.ist-frei .tab:not(.on){background:#f7fcf8}
+.fulltext{margin-top:1rem}
+.fulltext .small{margin:0 0 .5rem}
+.fulltext .igtag{color:#00376b}
