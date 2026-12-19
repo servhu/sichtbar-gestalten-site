@@ -277,6 +277,7 @@
       h('ul', {}, k.punkte.map(function (t) { return h('li', { text: t }); })));
   }
   function terminBlock(p) {
+    var bz = p.bestzeit || {};
     var e = eff(p), off = p.story_uhr ? (parseInt(p.story_uhr.slice(0, 2), 10) * 60 + parseInt(p.story_uhr.slice(3), 10)) - (parseInt(p.uhr.slice(0, 2), 10) * 60 + parseInt(p.uhr.slice(3), 10)) : 0;
     var line = fmtDate(e.datum) + ' · ca. ' + e.uhr + ' Uhr';
     var sub = p.story_uhr ? 'Die Story folgt ca. um ' + plusMinutes(e.uhr, off) + ' Uhr.' : '';
@@ -297,8 +298,12 @@
     return h('section', { class: 'termin' },
       h('h3', { text: 'Wann geht der Beitrag raus?' }),
       h('p', { class: 'tnow' }, h('span', { class: 'ico', 'aria-hidden': 'true', text: '📅' }), h('strong', { text: line }),
-        h('span', { class: 'chip ' + (e.wunsch ? 'chg' : 'open'), text: e.wunsch ? 'Dein Wunsch' : 'Unser Vorschlag' })),
+        h('span', { class: 'chip ' + (e.wunsch ? 'chg' : (bz.top ? 'best' : 'open')), text: e.wunsch ? 'Dein Wunsch' : (bz.top ? 'Bester Zeitpunkt' : 'Unser Vorschlag') })),
       sub ? h('p', { class: 'small', text: sub }) : null,
+      bz.text ? h('div', { class: 'bestz' }, h('p', {}, h('span', { 'aria-hidden': 'true', text: '📊 ' }), h('strong', { text: 'Ermittelt aus euren Instagram-Daten: ' }), bz.text),
+        (!e.wunsch && bz.alt && bz.alt.length) ? h('div', { class: 'bzrow' }, bz.alt.map(function (u) {
+          return h('button', { class: 'btn ghost sm', type: 'button', text: u + ' Uhr wählen', onclick: function () {
+            send('aktion', { post: p.id, aktion: 'termin', datum: p.datum, uhr: u }, 'Termin gespeichert: ' + u + ' Uhr.'); } }); })) : null) : null,
       e.wunsch ? h('p', { class: 'small', text: 'Unser Vorschlag war: ' + fmtDate(p.datum) + ', ca. ' + p.uhr + ' Uhr.' }) : (D.termin_hinweis ? h('p', { class: 'small', text: D.termin_hinweis }) : null),
       det);
   }
