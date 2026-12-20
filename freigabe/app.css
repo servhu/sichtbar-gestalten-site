@@ -229,3 +229,22 @@ body.ist-frei .tab:not(.on){background:#f7fcf8}
 .stepfrei .step{width:2.3rem;height:2.3rem;font-size:.9rem}
 .decide.frei .btnrow.one{display:block}
 .decide.frei .btnrow.one .btn{width:100%}
+.allesfrei{background:var(--okbg);border:2px solid #9fd3b0;border-radius:14px;padding:1rem 1.1rem;margin-bottom:1rem;color:#17663a}
+.allesfrei .afh{font-size:1.25rem;font-weight:800;margin:0 0 .3rem}
+.allesfrei p{margin:0}
+details.note.intro > summary{font-weight:700;cursor:pointer}
+/* Neue Inhalte einreichen */
+.btn.einreichen{display:flex;align-items:center;gap:.9rem;width:100%;text-align:left;padding:1rem 1.1rem;margin:0 0 1rem;border-radius:14px;background:var(--petrol);color:#fff;border:0;font-size:1.05rem}
+.btn.einreichen .einplus{flex:0 0 auto;width:2.6rem;height:2.6rem;border-radius:50%;background:#fff;color:var(--petrol);display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:800;line-height:1}
+.btn.einreichen strong{display:block;font-size:1.15rem}
+.btn.einreichen small{display:block;opacity:.85;font-weight:400}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.btn.efile{display:block;text-align:center;margin:.8rem 0 .3rem;cursor:pointer}
+.eliste{list-style:none;padding:0;margin:.5rem 0}
+.eliste li{display:flex;gap:.5rem;align-items:center;padding:.4rem 0;border-bottom:1px solid var(--line)}
+.eliste .ename{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eprog{margin:.6rem 0}
+.evorher{list-style:none;padding:0;margin:0}
+.evorher li{padding:.5rem 0;border-bottom:1px solid var(--line)}
+.evorher p{margin:.2rem 0 0;white-space:pre-wrap}
+.einreichen-seite .btn.ok.big{width:100%;margin-top:.6rem}

@@ -111,6 +111,7 @@
       D = j;
       if (!keep) idx = -1;
       if (idx > D.posts.length) idx = D.posts.length;
+      if (keep === 'ein') { render(); return; }
       if (danach) { idx = danach(); scrollTop(); }
       render();
     });
@@ -156,6 +157,7 @@
   function seqFrei() { var r = []; D.posts.forEach(function (p, i) { if (isFrei(p)) r.push(i); }); return r; }
   function nachbar(dir) {
     var last = D.posts.length;
+    if (idx === -2) return dir < 0 ? -1 : null;
     if (idx < 0) { var o = seqOffen(); return dir > 0 ? (o.length ? o[0] : last) : null; }
     if (idx >= last) { var o2 = seqOffen(); return dir < 0 ? (o2.length ? o2[o2.length - 1] : -1) : null; }
     var seq = isFrei(D.posts[idx]) ? seqFrei() : seqOffen(), k = seq.indexOf(idx);
@@ -170,6 +172,7 @@
   function blaettern(dir) { var n = nachbar(dir); if (n !== null) go(n); }
   function posText() {
     var last = D.posts.length;
+    if (idx === -2) return 'Neue Inhalte';
     if (idx < 0) return 'Start';
     if (idx >= last) return 'Übersicht';
     var frei = isFrei(D.posts[idx]), seq = frei ? seqFrei() : seqOffen();
@@ -182,13 +185,13 @@
       h('button', { class: 'btn ghost', type: 'button', disabled: nachbar(1) === null, onclick: function () { blaettern(1); }, 'aria-label': 'Weiter', text: 'Weiter →' })));
   }
   function render() {
-    var main = idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary());
+    var main = idx === -2 ? renderEinreichen() : (idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary()));
     var cp = idx >= 0 && idx < D.posts.length ? D.posts[idx] : null;
     document.body.classList.toggle('ist-frei', !!(cp && cp.status === 'frei' && !cp.geaendert));
     app.replaceChildren(header(), stepNav(), main, footer(), bottomBar());
   }
   function go(i) {
-    if (i < -1 || i > D.posts.length) return;
+    if (i < -2 || i > D.posts.length) return;
     saveDraft();
     idx = i; render(); scrollTop();
   }
@@ -403,8 +406,107 @@
     D.posts.forEach(function (p, i) { if (p.status === 'frei') { frei.appendChild(postRow(p, i)); nF++; } else { offen.appendChild(postRow(p, i)); nO++; } });
     return h('div', { class: 'plists' },
       nO ? h('section', { class: 'pl-offen' }, h('h3', { text: 'Bitte noch freigeben (' + nO + ')' }), offen)
-         : h('p', { class: 'lead', text: 'Alles freigegeben. Danke!' }),
+         : null,
       nF ? h('details', { class: 'pl-frei' }, h('summary', { text: 'Schon freigegeben (' + nF + ') – zum Ansehen aufklappen' }), frei) : null);
+  }
+  function einBtn() {
+    return h('button', { class: 'btn einreichen', type: 'button', onclick: function () { go(-2); } },
+      h('span', { class: 'einplus', 'aria-hidden': 'true', text: '+' }),
+      h('span', {}, h('strong', { text: 'Neue Inhalte einreichen' }), h('small', { text: 'Text, Fotos und Videos für neue Beiträge schicken' })));
+  }
+  var ein = { text: '', files: [] };
+  function mb(b) { return (b / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB'; }
+  var EIN_OK = /\.(jpe?g|png|webp|heic|heif|mp4|mov|m4v)$/i, EIN_MAX = 500 * 1048576, TEIL = 4 * 1048576;
+  function hexId() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function sendeTeil(u, n, ext, file, teil, von) {
+    var blob = file.slice(teil * TEIL, Math.min(file.size, (teil + 1) * TEIL));
+    var url = BASE + '&a=einreichen_teil&u=' + u + '&n=' + n + '&ext=' + ext + '&teil=' + teil + '&von=' + von + '&gr=' + file.size;
+    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'sgf', 'Content-Type': 'application/octet-stream' }, body: blob })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Unerwartete Antwort vom Server.' }; }).then(function (j) { j._status = r.status; return j; }); },
+        function () { return { ok: false, message: 'Keine Verbindung.', _status: 0 }; });
+  }
+  function renderEinreichen() {
+    var ta = h('textarea', { id: 'etext', rows: '5', maxlength: '4000', placeholder: 'Was ist auf den Fotos oder Videos zu sehen? Wann und wo war das? Gibt es etwas, das wir unbedingt erwähnen sollen?', 'aria-label': 'Text zu den neuen Inhalten' });
+    ta.value = ein.text; ta.addEventListener('input', function () { ein.text = ta.value; });
+    var inp = h('input', { type: 'file', id: 'efiles', multiple: true, accept: 'image/*,video/*,.heic,.heif,.mov', class: 'vh' });
+    var liste = h('ul', { class: 'eliste' });
+    function zeigeListe() {
+      liste.replaceChildren();
+      ein.files.forEach(function (f, i) {
+        liste.appendChild(h('li', {}, h('span', { class: 'ename', text: (/^video/.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name) ? '🎬 ' : '🖼️ ') + f.name }), h('small', { text: mb(f.size) }),
+          h('button', { class: 'link', type: 'button', 'aria-label': f.name + ' entfernen', text: 'Entfernen', onclick: function () { ein.files.splice(i, 1); zeigeListe(); } })));
+      });
+    }
+    inp.addEventListener('change', function () {
+      var bad = [];
+      Array.prototype.forEach.call(inp.files, function (f) {
+        if (!EIN_OK.test(f.name)) bad.push(f.name + ' (Dateityp)');
+        else if (f.size > EIN_MAX) bad.push(f.name + ' (über 500 MB)');
+        else if (ein.files.length < 30) ein.files.push(f);
+      });
+      inp.value = '';
+      if (bad.length) toast('Nicht möglich: ' + bad.join(', '), true);
+      zeigeListe();
+    });
+    zeigeListe();
+    var bar = h('div', { class: 'eprog', hidden: true }, h('div', { class: 'progbar' }, h('span', { style: 'width:0%' })), h('p', { class: 'small', text: '' }));
+    var sendBtn = h('button', { class: 'btn ok big', type: 'button', text: 'Absenden', onclick: function () {
+      if (busy) return;
+      if (!nameVal) { toast('Bitte wähle zuerst aus, wer du bist.', true); var w = document.querySelector('.who'); if (w) { w.scrollIntoView({ behavior: 'smooth', block: 'center' }); w.classList.add('pulse'); setTimeout(function () { w.classList.remove('pulse'); }, 1600); } return; }
+      if (!ein.text.trim() && !ein.files.length) { toast('Bitte schreibe einen Text oder wähle Fotos oder Videos aus.', true); return; }
+      busy = true; sendBtn.disabled = true; bar.hidden = false;
+      var u = hexId(), files = ein.files.slice(), gesamt = files.reduce(function (a, f) { return a + f.size; }, 0) || 1, fertig = 0;
+      var span = bar.querySelector('span'), txt = bar.querySelector('p');
+      function fehler(m) { busy = false; sendBtn.disabled = false; bar.hidden = true; toast(m || 'Das Hochladen hat nicht geklappt. Bitte versuche es noch einmal.', true); }
+      function datei(n) {
+        if (n >= files.length) return abschluss();
+        var f = files[n], ext = f.name.split('.').pop().toLowerCase(), von = Math.max(1, Math.ceil(f.size / TEIL));
+        function teil(t, versuch) {
+          txt.textContent = 'Datei ' + (n + 1) + ' von ' + files.length + ' wird hochgeladen … ' + Math.round(fertig / gesamt * 100) + ' %';
+          return sendeTeil(u, n, ext, f, t, von).then(function (j) {
+            if (j._status === 401) { D = null; busy = false; renderLogin('Bitte melde dich neu an.'); return; }
+            if (!j.ok) { if (j._status === 0 && versuch < 3) return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return teil(t, versuch + 1); }); return fehler(j.message); }
+            fertig += Math.min(TEIL, f.size - t * TEIL); span.style.width = Math.round(fertig / gesamt * 100) + '%';
+            if (t + 1 < von) return teil(t + 1, 0);
+            return datei(n + 1);
+          });
+        }
+        return teil(0, 0);
+      }
+      function abschluss() {
+        txt.textContent = 'Fast fertig …';
+        api('einreichen', { u: u, text: ein.text.trim(), name: nameVal, dateien: files.map(function (f, n) { return { n: n, ext: f.name.split('.').pop().toLowerCase(), name: f.name }; }) }).then(function (j) {
+          busy = false;
+          if (!j.ok) return fehler(j.message);
+          ein = { text: '', files: [] };
+          toast('Danke! Wir haben eure Inhalte bekommen.');
+          load('ein');
+        });
+      }
+      datei(0);
+    } });
+    var vorher = (D.einreichungen || []).slice().reverse();
+    return h('main', { class: 'wrap einreichen-seite', id: 'main' },
+      h('p', { class: 'kicker', text: 'Neue Inhalte' }),
+      h('h2', { text: 'Neue Inhalte einreichen' }),
+      h('p', { class: 'lead', text: 'Habt ihr neue Fotos, Videos oder Ideen für Beiträge? Schickt sie uns hier. Wir machen daraus Beiträge und legen sie euch danach wieder hier zur Freigabe hin.' }),
+      h('section', { class: 'decide' },
+        h('label', { class: 'lbl', for: 'etext', text: 'Euer Text (Stichworte reichen)' }), ta,
+        h('label', { class: 'btn ghost efile', for: 'efiles' }, h('span', { 'aria-hidden': 'true', text: '📎 ' }), 'Fotos oder Videos auswählen'), inp,
+        h('p', { class: 'small', text: 'Bis zu 30 Dateien, je höchstens 500 MB. Fotos als JPG, PNG oder HEIC, Videos als MP4 oder MOV. Lange Videos dauern etwas, bitte die Seite so lange offen lassen.' }),
+        liste, whoPicker(false), bar, sendBtn),
+      vorher.length ? h('section', { class: 'note' }, h('h3', { text: 'Schon von euch geschickt' }),
+        h('ul', { class: 'evorher' }, vorher.map(function (e) {
+          return h('li', {}, h('strong', { text: fmtTs(e.ts) + (e.name ? ' · ' + e.name : '') }), h('span', { text: ' · ' + e.anzahl + (e.anzahl === 1 ? ' Datei' : ' Dateien') }),
+            e.text ? h('p', { text: e.text }) : null);
+        }))) : null);
+  }
+  function keineOffen() { return D.posts.length > 0 && seqOffen().length === 0; }
+  function allesFreiBox() {
+    if (!keineOffen()) return null;
+    return h('section', { class: 'allesfrei', role: 'status' },
+      h('p', { class: 'afh' }, h('span', { 'aria-hidden': 'true', text: '✓ ' }), 'Aktuell sind keine Freigaben nötig.'),
+      h('p', { text: 'Alle ' + D.posts.length + ' Beiträge sind freigegeben und eingeplant. Vielen Dank! Sobald es neue Beiträge gibt, melden wir uns bei euch.' }));
   }
   function firstOpen() { return naechsterOffener(-1); }
   function renderStart() {
@@ -412,7 +514,7 @@
     var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(firstOpen()); }, 'aria-label': 'Instagram-Beiträge ansehen' },
       h('span', { class: 'klogo iglogo', 'aria-hidden': 'true' }),
       h('span', { class: 'ktext' }, h('strong', { text: 'Instagram' }), h('span', { class: 'khandle', text: pr.name ? '@' + pr.name : '' }),
-        h('span', { class: 'kstand', text: z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
+        h('span', { class: 'kstand', text: keineOffen() ? 'Aktuell keine Freigaben nötig · ' + z.frei + ' Beiträge freigegeben' : z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
       h('span', { class: 'kgo', text: 'Beiträge ansehen →' }));
     var st = S.statistik;
     var stat = (st && st.werte && st.werte.length) ? h('section', { class: 'kstat', 'aria-label': 'Kurz-Statistik Instagram' },
@@ -426,12 +528,14 @@
       h('span', { class: 'ktext' }, h('strong', { text: 'Facebook' }),
         h('span', { class: 'kstand', text: S.facebook || 'Die Instagram-Beiträge werden genauso auch auf der Facebook-Seite gepostet.' })));
     return h('main', { class: 'wrap start', id: 'main' },
-      h('section', { class: 'note intro' }, h('h2', { text: 'So funktioniert die Freigabe' }), h('p', { text: D.intro }),
+      allesFreiBox(),
+      keineOffen() ? einBtn() : null,
+      h(keineOffen() ? 'details' : 'section', { class: 'note intro' }, h(keineOffen() ? 'summary' : 'h2', { text: 'So funktioniert die Freigabe' }), h('p', { text: D.intro }),
         (S.schritte && S.schritte.length) ? h('ol', { class: 'schritte' }, S.schritte.map(function (t) { return h('li', { text: t }); })) : null),
       whoPicker(true),
       kundenInfo(),
       h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
-      ig, postLists(), stat, fb);
+      ig, postLists(), keineOffen() ? null : einBtn(), stat, fb);
   }
   function renderFrei(p) {
     var widerruf = h('button', { class: 'btn warn big', type: 'button', text: 'Freigabe widerrufen', onclick: function () {
@@ -502,7 +606,9 @@
     var all = z.frei === z.gesamt && z.gesamt > 0;
     return h('main', { class: 'wrap summary', id: 'main' },
       h('p', { class: 'kicker', text: 'Übersicht' }),
-      h('h2', { text: all ? 'Alles freigegeben. Danke!' : 'Das ist der Stand' }),
+      h('h2', { text: all ? 'Aktuell sind keine Freigaben nötig' : 'Das ist der Stand' }),
+      allesFreiBox(),
+      einBtn(),
       h('p', { class: 'lead', text: z.frei + ' von ' + z.gesamt + ' freigegeben' + (z.zurueck ? ', ' + z.zurueck + ' zurückgestellt' : '') + (z.offen ? ', ' + z.offen + ' noch offen' : '') + '.' }),
       rows,
       kundenInfo(),

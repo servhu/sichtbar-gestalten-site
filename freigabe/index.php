@@ -9,6 +9,9 @@
 const ADMIN_SHA = '71d8fa729e7157984aa5fb5e67c3876a7b6987e5f4a46d7bfa17cec66a77a448'; // sha256 des Verwaltungs-Tokens
 const COOKIE_DAYS = 30;
 const MAX_UPLOAD = 62914560; // 60 MB je Datei
+const EIN_MAX_DATEI = 524288000; // 500 MB je eingereichter Datei (Kunde)
+const EIN_MAX_ANZAHL = 30;      // Dateien je Einsendung
+const EIN_EXT = 'jpg|jpeg|png|webp|heic|heif|mp4|mov|m4v';
 
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
@@ -89,7 +92,7 @@ function locked($slug, $fn) {
 }
 function load_state($slug) {
     $s = read_json(kdir($slug) . '/state.json', []);
-    foreach (['posts', 'kommentare', 'ereignisse'] as $k) if (!isset($s[$k]) || !is_array($s[$k])) $s[$k] = [];
+    foreach (['posts', 'kommentare', 'ereignisse', 'einreichungen'] as $k) if (!isset($s[$k]) || !is_array($s[$k])) $s[$k] = [];
     if (!isset($s['termine']) || !is_array($s['termine'])) $s['termine'] = [];
     if (empty($s['next'])) $s['next'] = 1;
     return $s;
@@ -294,7 +297,7 @@ if ($a === 'daten') {
     $allg = [];
     foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === 'allgemein') $allg[] = $k;
     jout(['ok' => true, 'kunde' => ['name' => $kunde['name'] ?? ''], 'intro' => $posts['intro'] ?? '', 'stand' => $posts['stand'] ?? '', 'logo' => $posts['logo'] ?? '',
-        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'personen' => $posts['personen'] ?? [], 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
+        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
 }
 
 if ($a === 'medium') {
@@ -388,6 +391,91 @@ if ($a === 'aktion' || $a === 'kommentar') {
     $subj = "Freigabe $kn: " . ($p['label'] ?? 'Nachricht') . ' ' . $was;
     $ok = notify_mail(recipients_for($cfg2, $slug), $subj, $body);
     jout(['ok' => true, 'benachrichtigt' => $ok, 'zahlen' => $z]);
+}
+
+// ---------- Neue Inhalte einreichen (Text, Fotos, Videos) ----------
+// Dateien kommen in Teilen (roher Body, wegen post_max_size): ?a=einreichen_teil&u=<16 hex>&n=<Nr>&ext=&teil=&von=&gr=<Bytes gesamt>
+function ein_tmp($slug, $u) { return kdir($slug) . '/eingang/_tmp/' . $u; }
+function ein_magic_ok($path, $ext) {
+    $h = (string)@file_get_contents($path, false, null, 0, 16);
+    if ($ext === 'jpg' || $ext === 'jpeg') return substr($h, 0, 3) === "\xFF\xD8\xFF";
+    if ($ext === 'png') return substr($h, 0, 8) === "\x89PNG\r\n\x1a\n";
+    if ($ext === 'webp') return substr($h, 0, 4) === 'RIFF' && substr($h, 8, 4) === 'WEBP';
+    return substr($h, 4, 4) === 'ftyp'; // heic, heif, mp4, mov, m4v
+}
+if ($a === 'einreichen_teil') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('Ungültige Anfrage.', 405);
+    require_xhr();
+    $u = (string)($_GET['u'] ?? ''); $n = (int)($_GET['n'] ?? -1); $ext = strtolower((string)($_GET['ext'] ?? ''));
+    $teil = (int)($_GET['teil'] ?? -1); $von = (int)($_GET['von'] ?? 0); $gr = (int)($_GET['gr'] ?? 0);
+    if (!preg_match('/^[a-f0-9]{16}$/', $u) || $n < 0 || $n >= EIN_MAX_ANZAHL) fail('Ungültige Anfrage.');
+    if (!preg_match('/^(' . EIN_EXT . ')$/', $ext)) fail('Dieser Dateityp geht leider nicht. Erlaubt sind Fotos (JPG, PNG, HEIC, WEBP) und Videos (MP4, MOV).');
+    if ($gr < 1 || $gr > EIN_MAX_DATEI) fail('Die Datei ist zu groß (höchstens 500 MB).');
+    if ($von < 1 || $von > 400 || $teil < 0 || $teil >= $von) fail('Teilangabe ungültig.');
+    $rk = 'ein|' . client_ip() . '|' . $slug;
+    if ($teil === 0) { if (count(rl_hits($rk, 3600)) >= 300) fail('Zu viele Dateien in kurzer Zeit. Bitte später noch einmal.', 429); rl_add($rk, 3600); }
+    $dir = ein_tmp($slug, $u);
+    if (!is_dir($dir)) @mkdir($dir, 0750, true);
+    $part = $dir . '/' . $n . '.' . $ext . '.part';
+    $data = file_get_contents('php://input');
+    if ($data === false || $data === '') fail('Leerer Teil.');
+    if ($teil === 0) @unlink($part);
+    elseif (!is_file($part)) fail('Vorheriger Teil fehlt. Bitte noch einmal senden.');
+    clearstatcache(true, $part);
+    $bis = is_file($part) ? (int)filesize($part) : 0;
+    if ($bis + strlen($data) > $gr) { @unlink($part); fail('Die Datei kam nicht vollständig an. Bitte noch einmal senden.'); }
+    file_put_contents($part, $data, FILE_APPEND | LOCK_EX);
+    if ($teil < $von - 1) jout(['ok' => true]);
+    clearstatcache(true, $part);
+    if ((int)filesize($part) !== $gr) { @unlink($part); fail('Die Datei kam nicht vollständig an. Bitte noch einmal senden.'); }
+    if (!ein_magic_ok($part, $ext)) { @unlink($part); fail('Die Datei sieht nicht wie ein Foto oder Video aus.'); }
+    rename($part, $dir . '/' . $n . '.' . $ext);
+    jout(['ok' => true, 'fertig' => true]);
+}
+if ($a === 'einreichen') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('Ungültige Anfrage.', 405);
+    require_xhr();
+    $in = body_json();
+    $u = (string)($in['u'] ?? '');
+    $text = clip($in['text'] ?? '', 4000);
+    $name = clip($in['name'] ?? '', 60);
+    $liste = is_array($in['dateien'] ?? null) ? $in['dateien'] : [];
+    if (!preg_match('/^[a-f0-9]{16}$/', $u)) fail('Ungültige Anfrage.');
+    if ($name === '') fail('Bitte wähle zuerst aus, wer du bist.');
+    if ($text === '' && !$liste) fail('Bitte schreibe einen Text oder wähle Fotos oder Videos aus.');
+    if (count($liste) > EIN_MAX_ANZAHL) fail('Zu viele Dateien auf einmal.');
+    $tmp = ein_tmp($slug, $u);
+    $dateien = [];
+    foreach ($liste as $d) {
+        $n = (int)($d['n'] ?? -1); $ext = strtolower((string)($d['ext'] ?? ''));
+        if (!preg_match('/^(' . EIN_EXT . ')$/', $ext)) fail('Dateityp nicht erlaubt.');
+        $p = $tmp . '/' . $n . '.' . $ext;
+        if (!is_file($p)) fail('Eine Datei fehlt. Bitte noch einmal senden.');
+        $orig = clip(preg_replace('/[^\p{L}\p{N} ._()-]/u', '_', (string)($d['name'] ?? '')), 120);
+        $dateien[] = ['datei' => $n . '.' . $ext, 'name' => $orig, 'bytes' => (int)filesize($p)];
+    }
+    $id = gmdate('Ymd-His') . '-' . $u;
+    $ziel = kdir($slug) . '/eingang/' . $id;
+    @mkdir(dirname($ziel), 0750, true);
+    if (is_dir($tmp)) { if (!rename($tmp, $ziel)) fail('Speichern fehlgeschlagen.', 500); } else { @mkdir($ziel, 0750, true); }
+    foreach (glob($ziel . '/*.part') ?: [] as $x) @unlink($x);
+    write_json($ziel . '/info.json', ['id' => $id, 'ts' => time(), 'name' => $name, 'text' => $text, 'dateien' => $dateien]);
+    locked($slug, function () use ($slug, $id, $name, $text, $dateien) {
+        $state = load_state($slug);
+        $state['einreichungen'][] = ['id' => $id, 'ts' => time(), 'name' => $name, 'text' => $text, 'dateien' => $dateien];
+        add_event($state, 'einreichung', '', 'Neue Inhalte eingereicht', $text, $name, ['einreichung' => $id, 'anzahl' => count($dateien)]);
+        save_state($slug, $state);
+    });
+    $cfg2 = config(); $kn = $cfg2['kunden'][$slug]['name'] ?? $slug;
+    $mb = 0; $zeilen = '';
+    foreach ($dateien as $d) { $mb += $d['bytes']; $zeilen .= '- ' . ($d['name'] !== '' ? $d['name'] : $d['datei']) . ' (' . number_format($d['bytes'] / 1048576, 1, ',', '.') . " MB)\r\n"; }
+    $body = "$kn hat neue Inhalte eingereicht.\r\n" . "Von: $name\r\n"
+        . ($text !== '' ? "\r\nText:\r\n" . str_replace(["\r\n", "\n"], "\r\n", $text) . "\r\n" : '')
+        . "\r\nDateien (" . count($dateien) . ', zusammen ' . number_format($mb / 1048576, 1, ',', '.') . " MB):\r\n" . ($zeilen !== '' ? $zeilen : "- keine\r\n")
+        . "\r\nAblage auf dem Server: eingang/$id (Claude holt die Dateien ab).\r\n"
+        . 'Zeit: ' . de_datum(time()) . "\r\n";
+    $ok = notify_mail(recipients_for($cfg2, $slug), "Freigabe $kn: neue Inhalte eingereicht (" . count($dateien) . ' Dateien)', $body);
+    jout(['ok' => true, 'benachrichtigt' => $ok]);
 }
 
 fail('Unbekannte Anfrage.', 404);

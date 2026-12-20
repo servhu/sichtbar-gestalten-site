@@ -183,6 +183,25 @@ if ($a === 'admin_ereignisse') {
         'beitraege' => $pp, 'neue_ereignisse' => $ev, 'letzte_ereignis_id' => $state['next'] - 1, 'kommentare' => $state['kommentare']]);
 }
 
+// Eingereichte Inhalte des Kunden: Liste und einzelne Datei
+if ($a === 'admin_eingang') {
+    need_kunde($aslug);
+    $out = [];
+    foreach (glob(kdir($aslug) . '/eingang/*/info.json') ?: [] as $f) { $i = read_json($f, []); if ($i) { $i['zeit'] = de_datum($i['ts']); $out[] = $i; } }
+    jout(['ok' => true, 'einreichungen' => $out]);
+}
+if ($a === 'admin_eingang_datei') {
+    need_kunde($aslug);
+    $id = (string)($_GET['id'] ?? ''); $f = (string)($_GET['f'] ?? '');
+    if (!preg_match('/^\d{8}-\d{6}-[a-f0-9]{16}$/', $id) || !preg_match('/^\d{1,2}\.[a-z0-9]{3,4}$/', $f)) fail('Ungültig.');
+    $p = kdir($aslug) . '/eingang/' . $id . '/' . $f;
+    if (!is_file($p)) fail('Nicht gefunden.', 404);
+    header('Content-Type: application/octet-stream');
+    header('Content-Length: ' . filesize($p));
+    header('Content-Disposition: attachment; filename="' . $f . '"');
+    readfile($p); exit;
+}
+
 if ($a === 'admin_antwort') {
     need_kunde($aslug);
     $pid = (string)($in['post'] ?? ''); $text = clip($in['text'] ?? '', 2000);

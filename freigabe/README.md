@@ -12,3 +12,8 @@ Verwaltung (Token in `/mnt/project-files/sichtbar-gestalten/freigabe/ADMIN-TOKEN
 ## Veröffentlichen
 
 Seit 20.12.2026 geht jeder Push auf main per GitHub-Webhook automatisch live (Plesk-Repo „sichtbar-gestalten-neu.git“, Deployment automatisch nach /httpdocs). „Pull now“ ist nur noch nötig, wenn der Webhook ausfällt.
+
+## Neue Inhalte einreichen (Kunde)
+
+Knopf „Neue Inhalte einreichen“ auf Start und Übersicht (groß, wenn alles freigegeben ist). Text + bis 30 Fotos/Videos je 500 MB, Upload in 4-MB-Teilen (`a=einreichen_teil`, dann `a=einreichen`). Ablage: `kunden/<slug>/eingang/<JJJJMMTT-hhmmss>-<id>/` mit `info.json`. Mail an uns, Ereignis `einreichung`.
+Abholen: `a=admin_eingang&k=…` (Liste), `a=admin_eingang_datei&k=…&id=…&f=0.jpg` (Datei).
