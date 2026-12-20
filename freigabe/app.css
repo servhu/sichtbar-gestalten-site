@@ -218,3 +218,8 @@ body.ist-frei .tab:not(.on){background:#f7fcf8}
 .bestz p{margin:0}
 .bzrow{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}
 .btn.sm{padding:.45rem .8rem;font-size:.95rem}
+.plists{margin:0 0 1rem}
+.plists h3{margin:.4rem 0 .5rem}
+.pl-frei{margin-top:.8rem;background:#eef7f1;border:1px solid #cfe7d7;border-radius:14px;padding:.6rem .8rem}
+.pl-frei summary{cursor:pointer;font-weight:700;color:#17663a}
+.pl-frei .list{margin-top:.6rem}

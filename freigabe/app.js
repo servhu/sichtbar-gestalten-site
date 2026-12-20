@@ -353,9 +353,26 @@
     try { seen = localStorage.getItem('sgf_intro') === '1'; localStorage.setItem('sgf_intro', '1'); } catch (e) {}
     return h('details', { class: 'note intro', open: !seen }, h('summary', { text: 'So geht es' }), h('p', { text: D.intro }));
   }
+  function postRow(p, i) {
+    var s = statusInfo(p), e = eff(p);
+    return h('li', {}, h('button', { class: 'row', type: 'button', onclick: function () { go(i); } },
+      h('span', { class: 'rn', text: String(i + 1) }),
+      h('span', { class: 'rt' }, h('strong', { text: (p.label ? p.label + ': ' : '') + p.titel }),
+        h('small', { text: fmtDate(e.datum) + ' · ca. ' + e.uhr + ' Uhr' + (e.wunsch ? ' (dein Wunsch)' : '') })),
+      h('span', { class: 'chip ' + s.cls, text: s.txt })));
+  }
+  function postLists() {
+    var offen = h('ul', { class: 'list' }), frei = h('ul', { class: 'list' }), nO = 0, nF = 0;
+    D.posts.forEach(function (p, i) { if (p.status === 'frei') { frei.appendChild(postRow(p, i)); nF++; } else { offen.appendChild(postRow(p, i)); nO++; } });
+    return h('div', { class: 'plists' },
+      nO ? h('section', { class: 'pl-offen' }, h('h3', { text: 'Bitte noch freigeben (' + nO + ')' }), offen)
+         : h('p', { class: 'lead', text: 'Alles freigegeben. Danke!' }),
+      nF ? h('details', { class: 'pl-frei' }, h('summary', { text: 'Schon freigegeben (' + nF + ') – zum Ansehen aufklappen' }), frei) : null);
+  }
+  function firstOpen() { for (var i = 0; i < D.posts.length; i++) if (D.posts[i].status !== 'frei') return i; return 0; }
   function renderStart() {
     var S = D.start || {}, z = D.zahlen, pr = prof();
-    var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(0); }, 'aria-label': 'Instagram-Beiträge ansehen' },
+    var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(firstOpen()); }, 'aria-label': 'Instagram-Beiträge ansehen' },
       h('span', { class: 'klogo iglogo', 'aria-hidden': 'true' }),
       h('span', { class: 'ktext' }, h('strong', { text: 'Instagram' }), h('span', { class: 'khandle', text: pr.name ? '@' + pr.name : '' }),
         h('span', { class: 'kstand', text: z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
@@ -377,7 +394,7 @@
       whoPicker(true),
       kundenInfo(),
       h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
-      ig, stat, fb);
+      ig, postLists(), stat, fb);
   }
   function renderPost(p) {
     var s = statusInfo(p);
@@ -419,15 +436,7 @@
   // ---------- Übersicht ----------
   function renderSummary() {
     var z = D.zahlen;
-    var rows = h('ul', { class: 'list' });
-    D.posts.forEach(function (p, i) {
-      var s = statusInfo(p), e = eff(p);
-      rows.appendChild(h('li', {}, h('button', { class: 'row', type: 'button', onclick: function () { go(i); } },
-        h('span', { class: 'rn', text: String(i + 1) }),
-        h('span', { class: 'rt' }, h('strong', { text: (p.label ? p.label + ': ' : '') + p.titel }),
-          h('small', { text: fmtDate(e.datum) + ' · ca. ' + e.uhr + ' Uhr' + (e.wunsch ? ' (dein Wunsch)' : '') })),
-        h('span', { class: 'chip ' + s.cls, text: s.txt }))));
-    });
+    var rows = postLists();
     var gt = h('textarea', { id: 'gtext', rows: '4', maxlength: '2000', placeholder: 'Etwas, das für alle Beiträge gilt? Hier kannst du es uns schreiben.', 'aria-label': 'Allgemeine Nachricht' });
     gt.value = drafts.allgemein || '';
     gt.addEventListener('input', function () { drafts.allgemein = gt.value; });
