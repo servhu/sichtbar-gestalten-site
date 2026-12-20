@@ -223,3 +223,9 @@ body.ist-frei .tab:not(.on){background:#f7fcf8}
 .pl-frei{margin-top:.8rem;background:#eef7f1;border:1px solid #cfe7d7;border-radius:14px;padding:.6rem .8rem}
 .pl-frei summary{cursor:pointer;font-weight:700;color:#17663a}
 .pl-frei .list{margin-top:.6rem}
+/* Freigegebene Beiträge laufen getrennt */
+.stepfrei{display:flex;gap:.35rem;align-items:center;margin-left:.6rem;padding-left:.6rem;border-left:2px solid #9fd3b0}
+.stepfrei .sflbl{color:var(--ok);font-weight:800;font-size:1.1rem}
+.stepfrei .step{width:2.3rem;height:2.3rem;font-size:.9rem}
+.decide.frei .btnrow.one{display:block}
+.decide.frei .btnrow.one .btn{width:100%}

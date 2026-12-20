@@ -104,13 +104,14 @@
   }
 
   // ---------- Daten laden ----------
-  function load(keep) {
+  function load(keep, danach) {
     return api('daten').then(function (j) {
       if (j._status === 401) { D = null; renderLogin(''); return; }
       if (!j.ok) { app.replaceChildren(h('main', { class: 'wrap narrow' }, h('p', { class: 'err', text: j.message || 'Die Seite konnte nicht geladen werden.' }))); return; }
       D = j;
       if (!keep) idx = -1;
       if (idx > D.posts.length) idx = D.posts.length;
+      if (danach) { idx = danach(); scrollTop(); }
       render();
     });
   }
@@ -133,21 +134,52 @@
   function stepNav() {
     var n = h('nav', { class: 'steps wrap', 'aria-label': 'Beiträge' });
     n.appendChild(h('button', { class: 'step home' + (idx === -1 ? ' cur' : ''), type: 'button', 'aria-label': 'Startseite', 'aria-current': idx === -1 ? 'step' : null, onclick: function () { go(-1); }, text: '⌂' }));
-    D.posts.forEach(function (p, i) {
-      var s = statusInfo(p);
-      n.appendChild(h('button', { class: 'step ' + s.cls + (i === idx ? ' cur' : ''), type: 'button', 'aria-label': (p.label || 'Beitrag') + ': ' + p.titel + ', ' + s.txt,
-        'aria-current': i === idx ? 'step' : null, onclick: function () { go(i); }, text: String(i + 1) }));
-    });
+    function stepBtn(i) {
+      var p = D.posts[i], s = statusInfo(p);
+      return h('button', { class: 'step ' + s.cls + (i === idx ? ' cur' : ''), type: 'button', 'aria-label': (p.label || 'Beitrag') + ': ' + p.titel + ', ' + s.txt,
+        'aria-current': i === idx ? 'step' : null, onclick: function () { go(i); }, text: String(i + 1) });
+    }
+    seqOffen().forEach(function (i) { n.appendChild(stepBtn(i)); });
     n.appendChild(h('button', { class: 'step sum' + (idx === D.posts.length ? ' cur' : ''), type: 'button', 'aria-label': 'Übersicht und Abschluss',
       'aria-current': idx === D.posts.length ? 'step' : null, onclick: function () { go(D.posts.length); }, text: '☰' }));
+    var fr = seqFrei();
+    if (fr.length) {
+      var g = h('div', { class: 'stepfrei', role: 'group', 'aria-label': 'Schon freigegeben' }, h('span', { class: 'sflbl', 'aria-hidden': 'true', text: '✓' }));
+      fr.forEach(function (i) { g.appendChild(stepBtn(i)); });
+      n.appendChild(g);
+    }
     return n;
   }
-  function bottomBar() {
+  // Offene und freigegebene Beiträge laufen getrennt: Weiter/Zurück bleibt in der eigenen Gruppe.
+  function isFrei(p) { return p.status === 'frei'; }
+  function seqOffen() { var r = []; D.posts.forEach(function (p, i) { if (!isFrei(p)) r.push(i); }); return r; }
+  function seqFrei() { var r = []; D.posts.forEach(function (p, i) { if (isFrei(p)) r.push(i); }); return r; }
+  function nachbar(dir) {
     var last = D.posts.length;
+    if (idx < 0) { var o = seqOffen(); return dir > 0 ? (o.length ? o[0] : last) : null; }
+    if (idx >= last) { var o2 = seqOffen(); return dir < 0 ? (o2.length ? o2[o2.length - 1] : -1) : null; }
+    var seq = isFrei(D.posts[idx]) ? seqFrei() : seqOffen(), k = seq.indexOf(idx);
+    if (dir > 0) return k + 1 < seq.length ? seq[k + 1] : last;
+    return k > 0 ? seq[k - 1] : -1;
+  }
+  function naechsterOffener(von) {
+    var o = seqOffen();
+    for (var k = 0; k < o.length; k++) if (o[k] > von) return o[k];
+    return o.length ? o[0] : D.posts.length;
+  }
+  function blaettern(dir) { var n = nachbar(dir); if (n !== null) go(n); }
+  function posText() {
+    var last = D.posts.length;
+    if (idx < 0) return 'Start';
+    if (idx >= last) return 'Übersicht';
+    var frei = isFrei(D.posts[idx]), seq = frei ? seqFrei() : seqOffen();
+    return (frei ? 'Freigegeben ' : 'Offen ') + (seq.indexOf(idx) + 1) + ' von ' + seq.length;
+  }
+  function bottomBar() {
     return h('div', { class: 'bottombar' }, h('div', { class: 'wrap bbin' },
-      h('button', { class: 'btn ghost', type: 'button', disabled: idx === -1, onclick: function () { go(idx - 1); }, 'aria-label': 'Vorheriger Beitrag', text: '← Zurück' }),
-      h('span', { class: 'pos', text: idx < 0 ? 'Start' : (idx < last ? 'Beitrag ' + (idx + 1) + ' von ' + last : 'Übersicht') }),
-      h('button', { class: 'btn ghost', type: 'button', disabled: idx >= last, onclick: function () { go(idx + 1); }, 'aria-label': 'Nächster Beitrag', text: 'Weiter →' })));
+      h('button', { class: 'btn ghost', type: 'button', disabled: nachbar(-1) === null, onclick: function () { blaettern(-1); }, 'aria-label': 'Zurück', text: '← Zurück' }),
+      h('span', { class: 'pos', text: posText() }),
+      h('button', { class: 'btn ghost', type: 'button', disabled: nachbar(1) === null, onclick: function () { blaettern(1); }, 'aria-label': 'Weiter', text: 'Weiter →' })));
   }
   function render() {
     var main = idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary());
@@ -276,7 +308,7 @@
     return h('section', { class: 'kinfo' }, h('h3', { text: k.titel || 'Von dir bereitgestellte Informationen:' }),
       h('ul', {}, k.punkte.map(function (t) { return h('li', { text: t }); })));
   }
-  function terminBlock(p) {
+  function terminBlock(p, nurLesen) {
     var bz = p.bestzeit || {};
     var e = eff(p), off = p.story_uhr ? (parseInt(p.story_uhr.slice(0, 2), 10) * 60 + parseInt(p.story_uhr.slice(3), 10)) - (parseInt(p.uhr.slice(0, 2), 10) * 60 + parseInt(p.uhr.slice(3), 10)) : 0;
     var line = fmtDate(e.datum) + ' · ca. ' + e.uhr + ' Uhr';
@@ -295,6 +327,11 @@
           delete termine[p.id]; send('aktion', { post: p.id, aktion: 'termin', datum: '', uhr: '' }, 'Wieder unser Vorschlag.'); } }) : null),
       h('p', { class: 'small', text: 'Wenn du den Termin änderst, speichern wir ihn für diesen Beitrag. Danach gibst du den Beitrag mit dem neuen Termin frei.' }));
     if (e.wunsch) det.open = true;
+    if (nurLesen) return h('section', { class: 'termin' },
+      h('h3', { text: 'Wann geht der Beitrag raus?' }),
+      h('p', { class: 'tnow' }, h('span', { class: 'ico', 'aria-hidden': 'true', text: '📅' }), h('strong', { text: line }),
+        h('span', { class: 'chip ok', text: 'Freigegeben' })),
+      sub ? h('p', { class: 'small', text: sub }) : null);
     return h('section', { class: 'termin' },
       h('h3', { text: 'Wann geht der Beitrag raus?' }),
       h('p', { class: 'tnow' }, h('span', { class: 'ico', 'aria-hidden': 'true', text: '📅' }), h('strong', { text: line }),
@@ -329,7 +366,7 @@
         return h('button', { class: 'chipbtn' + (nameVal === n ? ' on' : ''), type: 'button', 'aria-pressed': nameVal === n ? 'true' : 'false', text: n, onclick: function () { saveDraft(); setName(n); render(); } });
       }), inp));
   }
-  function send(a, payload, okmsg) {
+  function send(a, payload, okmsg, danach) {
     if (busy) return;
     if (!payload.name) payload.name = nameVal;
     if (!payload.name) {
@@ -345,7 +382,7 @@
       if (!j.ok) { toast(j.message || 'Das hat nicht geklappt.', true); render(); return; }
       if (payload.post && payload.text) delete drafts[payload.post];
       toast(okmsg || 'Gesendet, danke!');
-      load(true);
+      load(true, danach);
     });
   }
   function introBox() {
@@ -369,7 +406,7 @@
          : h('p', { class: 'lead', text: 'Alles freigegeben. Danke!' }),
       nF ? h('details', { class: 'pl-frei' }, h('summary', { text: 'Schon freigegeben (' + nF + ') – zum Ansehen aufklappen' }), frei) : null);
   }
-  function firstOpen() { for (var i = 0; i < D.posts.length; i++) if (D.posts[i].status !== 'frei') return i; return 0; }
+  function firstOpen() { return naechsterOffener(-1); }
   function renderStart() {
     var S = D.start || {}, z = D.zahlen, pr = prof();
     var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(firstOpen()); }, 'aria-label': 'Instagram-Beiträge ansehen' },
@@ -396,7 +433,28 @@
       h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
       ig, postLists(), stat, fb);
   }
+  function renderFrei(p) {
+    var widerruf = h('button', { class: 'btn warn big', type: 'button', text: 'Freigabe widerrufen', onclick: function () {
+      send('aktion', { post: p.id, aktion: 'zuruecknehmen', text: '', name: nameVal }, 'Freigabe widerrufen. Der Beitrag ist wieder offen.'); } });
+    return h('main', { class: 'wrap post', id: 'main' },
+      p.woche ? h('p', { class: 'woche', text: p.woche }) : null,
+      h('p', { class: 'kicker', text: p.label || '' }),
+      h('h2', { text: p.titel }),
+      h('div', { class: 'cols' },
+        h('div', { class: 'colm' }, mediaBlock(p)),
+        h('div', { class: 'colt' },
+          terminBlock(p, true),
+          h('section', { class: 'decide frei' }, h('h3', { text: 'Schon freigegeben' }),
+            h('div', { class: 'status ok', role: 'status' }, h('strong', { text: '✓ Freigegeben' }),
+              p.status_name ? h('span', { text: ' von ' + p.status_name }) : null,
+              p.status_ts ? h('span', { text: ' · ' + fmtTs(p.status_ts) }) : null),
+            h('p', { class: 'small', text: 'Dieser Beitrag ist fertig und eingeplant. Möchtest du doch noch etwas ändern? Dann widerrufe die Freigabe. Der Beitrag kommt wieder zu den offenen Beiträgen.' }),
+            nameVal ? null : whoPicker(false),
+            h('div', { class: 'btnrow one' }, widerruf),
+            thread(p.kommentare)))));
+  }
   function renderPost(p) {
+    if (isFrei(p)) return renderFrei(p);
     var s = statusInfo(p);
     var ta = h('textarea', { id: 'ctext', rows: '4', maxlength: '2000', placeholder: 'Was sollen wir ändern? Oder einfach eine Nachricht an uns …', 'aria-label': 'Kommentar oder Änderungswunsch' });
     ta.value = drafts[p.id] || '';
@@ -404,7 +462,8 @@
     var nm = whoPicker(false);
     function pl(extra) { var o = { post: p.id, text: ta.value.trim(), name: nameVal }; for (var k in extra) o[k] = extra[k]; return o; }
     var okBtn = h('button', { class: 'btn ok big', type: 'button', onclick: function () {
-      send('aktion', pl({ aktion: 'freigeben' }), 'Freigegeben, danke!'); } }, '✓ Freigeben');
+      var hier = idx;
+      send('aktion', pl({ aktion: 'freigeben' }), 'Freigegeben, danke!', function () { return naechsterOffener(hier); }); } }, '✓ Freigeben');
     var backBtn = h('button', { class: 'btn warn big', type: 'button', onclick: function () {
       if (!ta.value.trim() && !confirm('Du hast noch keinen Kommentar geschrieben. Trotzdem zurückstellen?')) { ta.focus(); return; }
       send('aktion', pl({ aktion: 'zurueckstellen' }), 'Zurückgestellt. Wir melden uns.'); } }, 'Zurückstellen');
@@ -417,7 +476,6 @@
       p.status && p.status_ts ? h('span', { text: ' · ' + fmtTs(p.status_ts) }) : null,
       p.geaendert ? h('span', { text: ' · Der Beitrag wurde seit deiner Entscheidung geändert.' }) : null,
       p.status ? h('button', { class: 'link', type: 'button', text: 'Zurücksetzen', onclick: function () { send('aktion', pl({ aktion: 'zuruecknehmen', text: '' }), 'Wieder offen.'); } }) : null);
-    var next = p.status === 'frei' && idx < D.posts.length ? h('button', { class: 'btn primary', type: 'button', text: idx + 1 < D.posts.length ? 'Weiter zum nächsten Beitrag →' : 'Weiter zur Übersicht →', onclick: function () { go(idx + 1); } }) : null;
     return h('main', { class: 'wrap post', id: 'main' },
       p.woche ? h('p', { class: 'woche', text: p.woche }) : null,
       h('p', { class: 'kicker', text: p.label || '' }),
@@ -429,7 +487,7 @@
           h('section', { class: 'decide' }, h('h3', { text: 'Deine Entscheidung' }), banner,
             h('div', { class: 'btnrow' }, okBtn, backBtn),
             h('label', { class: 'lbl', for: 'ctext', text: 'Kommentar oder Änderungswunsch (optional)' }), ta, nm,
-            h('div', { class: 'tbtns' }, comBtn), next,
+            h('div', { class: 'tbtns' }, comBtn),
             thread(p.kommentare)))));
   }
 
@@ -460,14 +518,14 @@
   // ---------- Tasten und Wischen ----------
   document.addEventListener('keydown', function (e) {
     if (!D || e.target.matches('input,textarea,select')) return;
-    if (e.key === 'ArrowLeft') go(idx - 1); else if (e.key === 'ArrowRight') go(idx + 1);
+    if (e.key === 'ArrowLeft') blaettern(-1); else if (e.key === 'ArrowRight') blaettern(1);
   });
   var tx = 0, ty = 0;
   document.addEventListener('touchstart', function (e) { var t = e.changedTouches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
   document.addEventListener('touchend', function (e) {
     if (!D || e.target.closest('textarea,input,video,details,.lb')) return;
     var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
-    if (Math.abs(dx) > 90 && Math.abs(dy) < 45) go(dx < 0 ? idx + 1 : idx - 1);
+    if (Math.abs(dx) > 90 && Math.abs(dy) < 45) blaettern(dx < 0 ? 1 : -1);
   }, { passive: true });
 
   load();
