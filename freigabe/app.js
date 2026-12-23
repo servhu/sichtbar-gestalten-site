@@ -576,7 +576,7 @@
     kal.forEach(function (e) {
       var pi = -1; D.posts.forEach(function (p, i) { if (p.id === e.post) pi = i; });
       if (pi < 0 || !isFrei(D.posts[pi])) return;
-      if (e.typ === 'Beitrag') hat[e.post] = true;
+      if (e.typ !== 'Story') hat[e.post] = true;
       out.push({ datum: e.datum, uhr: e.uhr, typ: e.typ, post: D.posts[pi], pi: pi, plan: true });
     });
     D.posts.forEach(function (p, i) {
@@ -625,7 +625,7 @@
       agenda.appendChild(h('li', {}, h('button', { class: 'agrow', type: 'button', onclick: function () { go(e.pi); } },
         h('span', { class: 'agt', text: e.uhr }),
         h('span', { class: 'agx' },
-          h('strong', { text: (e.typ === 'Story' ? '● Story · ' : '▣ Beitrag · ') + (p.label ? p.label + ': ' : '') + p.titel }),
+          h('strong', { text: (e.typ === 'Story' ? '● Story · ' : e.typ === 'Reel' ? '▣ Reel · ' : '▣ Beitrag · ') + (p.label ? p.label + ': ' : '') + p.titel }),
           h('small', { text: '✓ ' + kalWer(p) + (e.plan ? ' · eingeplant' : ' · Termin noch nicht eingeplant') })))));
     });
     if (!liste.length) agenda.appendChild(h('li', { class: 'agleer', text: calSel ? 'An diesem Tag steht nichts an.' : 'In diesem Monat sind noch keine freigegebenen Beiträge eingetragen.' }));
