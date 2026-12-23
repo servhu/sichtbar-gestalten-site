@@ -94,6 +94,7 @@ function load_state($slug) {
     $s = read_json(kdir($slug) . '/state.json', []);
     foreach (['posts', 'kommentare', 'ereignisse', 'einreichungen'] as $k) if (!isset($s[$k]) || !is_array($s[$k])) $s[$k] = [];
     if (!isset($s['termine']) || !is_array($s['termine'])) $s['termine'] = [];
+    if (!isset($s['texte']) || !is_array($s['texte'])) $s['texte'] = [];
     if (empty($s['next'])) $s['next'] = 1;
     return $s;
 }
@@ -205,6 +206,13 @@ function effective_status($p, $state) {
     if (($s['rev'] ?? '') !== ($p['rev'] ?? '')) return [null, true]; // seit der Entscheidung geaendert
     return [$s['status'], false];
 }
+// Text, wie er jetzt gilt: vom Kunden geaenderte Fassung, solange sie zu unserem Originaltext passt
+function caption_basis($p) { return md5((string)($p['caption'] ?? '')); }
+function effective_caption($p, $state) {
+    $t = $state['texte'][$p['id'] ?? ''] ?? null;
+    if ($t && ($t['basis'] ?? '') === caption_basis($p) && isset($t['caption']) && $t['caption'] !== '') return [$t['caption'], $t];
+    return [(string)($p['caption'] ?? ''), null];
+}
 function counts($posts, $state) {
     $c = ['gesamt' => count($posts['posts']), 'frei' => 0, 'zurueck' => 0, 'offen' => 0];
     foreach ($posts['posts'] as $p) {
@@ -291,6 +299,12 @@ if ($a === 'daten') {
         if (!empty($state['termine'][$p['id']]) && ($state['termine'][$p['id']]['rev'] ?? '') === ($p['rev'] ?? '')) $p['wunsch'] = $state['termine'][$p['id']];
         $p['kommentare'] = [];
         foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === $p['id']) $p['kommentare'][] = $k;
+        list($capEff, $capT) = effective_caption($p, $state);
+        $p['caption_orig'] = (string)($p['caption'] ?? '');
+        $p['text_geaendert'] = (bool)$capT;
+        $p['text_von'] = $capT ? (string)($capT['name'] ?? '') : '';
+        $p['text_ts'] = $capT ? ($capT['ts'] ?? null) : null;
+        $p['caption'] = $capEff;
         unset($p['rev']);
         $out[] = $p;
     }
@@ -324,6 +338,45 @@ if ($a === 'medium') {
     while ($left > 0 && !feof($fp)) { $chunk = fread($fp, min(65536, $left)); if ($chunk === false) break; echo $chunk; $left -= strlen($chunk); }
     fclose($fp);
     exit;
+}
+
+// Text direkt bearbeiten (Kunde): speichert die neue Fassung, gibt aber nicht frei
+if ($a === 'text') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('Ungültige Anfrage.', 405);
+    require_xhr();
+    $in = body_json();
+    $pid = (string)($in['post'] ?? '');
+    $name = clip($in['name'] ?? '', 60);
+    $neuText = str_replace(["\r\n", "\r"], "\n", (string)($in['caption'] ?? ''));
+    $neuText = trim(preg_replace('/[ \t]+\n/', "\n", $neuText));
+    if ($name === '') fail('Bitte wähle zuerst aus, wer du bist.');
+    if ($neuText === '') fail('Der Text darf nicht leer sein.');
+    if (function_exists('mb_strlen') ? mb_strlen($neuText) > 2200 : strlen($neuText) > 6600) fail('Der Text ist zu lang (Instagram erlaubt 2.200 Zeichen).');
+    $posts = load_posts($slug);
+    $p = post_by_id($posts, $pid);
+    if (!$p) fail('Unbekannter Beitrag.');
+    $res = locked($slug, function () use ($slug, $p, $pid, $name, $neuText) {
+        $state = load_state($slug);
+        $vorher = effective_caption($p, $state)[0];
+        $orig = (string)($p['caption'] ?? '');
+        if ($neuText === $vorher) return ['state' => $state, 'geaendert' => false, 'vorher' => $vorher];
+        if ($neuText === trim($orig)) unset($state['texte'][$pid]);
+        else $state['texte'][$pid] = ['caption' => $neuText, 'basis' => caption_basis($p), 'ts' => time(), 'name' => $name];
+        // Schon freigegeben? Dann muss die neue Fassung erneut freigegeben werden
+        if (!empty($state['posts'][$pid]['status'])) $state['posts'][$pid] = ['status' => null, 'rev' => $p['rev'] ?? '', 'ts' => time(), 'name' => $name];
+        add_event($state, 'text', $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $neuText, $name);
+        save_state($slug, $state);
+        return ['state' => $state, 'geaendert' => true, 'vorher' => $vorher];
+    });
+    $z = counts($posts, $res['state']);
+    if ($res['geaendert']) {
+        $cfg2 = config(); $kn = $cfg2['kunden'][$slug]['name'] ?? $slug;
+        $titel = trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? ''));
+        $body = "$kn: Bei $titel wurde der Text geändert (noch nicht freigegeben).\r\nVon: $name\r\n\r\nNeue Fassung:\r\n" . str_replace("\n", "\r\n", $neuText)
+            . "\r\n\r\nVorherige Fassung:\r\n" . str_replace("\n", "\r\n", $res['vorher']) . "\r\n\r\nZeit: " . de_datum(time()) . "\r\n";
+        $ok = notify_mail(recipients_for($cfg2, $slug), "Freigabe $kn: " . ($p['label'] ?? 'Beitrag') . ' Text geändert', $body);
+    } else $ok = true;
+    jout(['ok' => true, 'geaendert' => $res['geaendert'], 'benachrichtigt' => $ok, 'zahlen' => $z]);
 }
 
 if ($a === 'aktion' || $a === 'kommentar') {

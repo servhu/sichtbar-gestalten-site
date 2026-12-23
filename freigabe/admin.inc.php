@@ -177,7 +177,8 @@ if ($a === 'admin_ereignisse') {
         list($st, $geaendert) = effective_status($p, $state);
         $w = $state['termine'][$p['id']] ?? null;
         $pp[] = ['id' => $p['id'], 'label' => $p['label'] ?? '', 'titel' => $p['titel'], 'status' => $st ?: 'offen', 'seit_aenderung_offen' => $geaendert,
-            'vorschlag' => $p['datum'] . ' ' . $p['uhr'], 'wunsch' => $w ? $w['datum'] . ' ' . $w['uhr'] : null];
+            'vorschlag' => $p['datum'] . ' ' . $p['uhr'], 'wunsch' => $w ? $w['datum'] . ' ' . $w['uhr'] : null,
+            'text_geaendert' => (bool)effective_caption($p, $state)[1], 'caption' => effective_caption($p, $state)[0]];
     }
     jout(['ok' => true, 'zahlen' => counts($posts, $state), 'letzter_login' => isset($state['letzter_login']) ? de_datum($state['letzter_login']) : null,
         'beitraege' => $pp, 'neue_ereignisse' => $ev, 'letzte_ereignis_id' => $state['next'] - 1, 'kommentare' => $state['kommentare']]);

@@ -243,6 +243,7 @@
     add(el, txt.slice(last));
   }
   var openCap = {};
+  var editCap = {}; // Beitrag-ID -> Text im Bearbeitungsfeld
   function igCaption(p) {
     var pr = prof(), full = p.caption || '', lim = 110;
     var firstBreak = full.indexOf('\n');
@@ -261,6 +262,35 @@
   function igDate(p) {
     var d = isoDate(eff(p).datum);
     return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  }
+  function textBlock(p) {
+    var sec = h('section', { class: 'textbox fulltext' }, h('h3', { text: 'Der komplette Text zum Beitrag' }));
+    var kannEdit = !isFrei(p);
+    if (kannEdit && editCap[p.id] !== undefined) {
+      var ta = h('textarea', { class: 'captionedit', rows: '12', maxlength: '2200', 'aria-label': 'Text des Beitrags bearbeiten' });
+      ta.value = editCap[p.id];
+      ta.addEventListener('input', function () { editCap[p.id] = ta.value; });
+      sec.appendChild(h('p', { class: 'small', text: 'Ändere den Text direkt hier. Eine neue Zeile bleibt eine neue Zeile. Danach auf „Text speichern“ tippen und den Beitrag freigeben.' }));
+      sec.appendChild(ta);
+      sec.appendChild(h('div', { class: 'tbtns' },
+        h('button', { class: 'btn ok', type: 'button', text: 'Text speichern', onclick: function () {
+          if (!ta.value.trim()) { toast('Der Text darf nicht leer sein.', true); return; }
+          send('text', { post: p.id, caption: ta.value }, 'Text gespeichert. Du kannst den Beitrag jetzt freigeben.'); } }),
+        h('button', { class: 'btn ghost', type: 'button', text: 'Abbrechen', onclick: function () { delete editCap[p.id]; render(); } })));
+      if (!nameVal) sec.appendChild(whoPicker(false));
+      return sec;
+    }
+    var full = h('p', { class: 'caption' }); igText(full, p.caption || '');
+    sec.appendChild(h('p', { class: 'small', text: 'Bei Instagram ist er zuerst gekürzt und klappt mit „mehr“ auf. Bitte lies hier einmal alles.' }));
+    sec.appendChild(full);
+    if (p.text_geaendert) sec.appendChild(h('p', { class: 'small textchg', text: '✎ Text geändert' + (p.text_von ? ' von ' + p.text_von : '') + (p.text_ts ? ' · ' + fmtTs(p.text_ts) : '') + '. Diese Fassung wird gepostet.' }));
+    if (kannEdit) {
+      sec.appendChild(h('div', { class: 'tbtns' },
+        h('button', { class: 'btn ghost', type: 'button', text: '✎ Text bearbeiten', onclick: function () { saveDraft(); editCap[p.id] = p.caption || ''; render(); } }),
+        p.text_geaendert ? h('button', { class: 'link', type: 'button', text: 'Auf unseren Originaltext zurücksetzen', onclick: function () {
+          if (confirm('Deine Änderungen am Text verwerfen und unseren Originaltext wiederherstellen?')) send('text', { post: p.id, caption: p.caption_orig }, 'Originaltext wiederhergestellt.'); } }) : null));
+    }
+    return sec;
   }
   function mediaBlock(p) {
     var list = p.bilder || [];
@@ -299,9 +329,7 @@
       h('p', { class: 'igdate', text: igDate(p) }));
     box.appendChild(card);
     box.appendChild(h('p', { class: 'small center', text: b.typ === 'video' ? 'So erscheint der Beitrag bei Instagram' : 'So erscheint der Beitrag bei Instagram · Bild antippen zum Vergrößern' }));
-    var full = h('p', { class: 'caption' }); igText(full, p.caption || '');
-    box.appendChild(h('section', { class: 'textbox fulltext' }, h('h3', { text: 'Der komplette Text zum Beitrag' }),
-      h('p', { class: 'small', text: 'Bei Instagram ist er zuerst gekürzt und klappt mit „mehr“ auf. Bitte lies hier einmal alles.' }), full));
+    box.appendChild(textBlock(p));
     if (p.hinweis) box.appendChild(h('p', { class: 'small note', text: p.hinweis }));
     return box;
   }
@@ -384,6 +412,7 @@
       if (j._status === 401) { D = null; renderLogin('Bitte melde dich neu an.'); return; }
       if (!j.ok) { toast(j.message || 'Das hat nicht geklappt.', true); render(); return; }
       if (payload.post && payload.text) delete drafts[payload.post];
+      if (payload.post && payload.caption !== undefined) delete editCap[payload.post];
       toast(okmsg || 'Gesendet, danke!');
       load(true, danach);
     });
@@ -566,6 +595,7 @@
     var nm = whoPicker(false);
     function pl(extra) { var o = { post: p.id, text: ta.value.trim(), name: nameVal }; for (var k in extra) o[k] = extra[k]; return o; }
     var okBtn = h('button', { class: 'btn ok big', type: 'button', onclick: function () {
+      if (editCap[p.id] !== undefined && editCap[p.id] !== (p.caption || '')) { toast('Du hast den Text geändert. Bitte tippe zuerst auf „Text speichern“.', true); return; }
       var hier = idx;
       send('aktion', pl({ aktion: 'freigeben' }), 'Freigegeben, danke!', function () { return naechsterOffener(hier); }); } }, '✓ Freigeben');
     var backBtn = h('button', { class: 'btn warn big', type: 'button', onclick: function () {

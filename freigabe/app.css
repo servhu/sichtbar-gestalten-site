@@ -248,3 +248,6 @@ details.note.intro > summary{font-weight:700;cursor:pointer}
 .evorher li{padding:.5rem 0;border-bottom:1px solid var(--line)}
 .evorher p{margin:.2rem 0 0;white-space:pre-wrap}
 .einreichen-seite .btn.ok.big{width:100%;margin-top:.6rem}
+
+.captionedit{width:100%;min-height:14rem;font:inherit;line-height:1.45;padding:.7rem;border:2px solid var(--line);border-radius:10px;resize:vertical;box-sizing:border-box;margin:.2rem 0 .4rem}
+.textchg{color:#0b5a2f;font-weight:600;margin-top:.5rem}
