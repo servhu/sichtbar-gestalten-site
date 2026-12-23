@@ -274,3 +274,16 @@ details.note.intro > summary{font-weight:700;cursor:pointer}
 .agx small{color:#17663a;font-size:.88rem}
 .agleer{color:var(--mut);padding:.6rem 0}
 .kfrei{color:#17663a;font-weight:700}
+
+/* Kalender: Beitrag blau, Story orange, Reel violett */
+.cb{color:#0f5a6b}.cs{color:#b4500a}
+.calleg .lg-b{color:#0f5a6b;font-weight:700}.calleg .lg-s{color:#b4500a;font-weight:700}
+.agrow{border-left-width:6px}
+.agrow.t-beitrag{border-left-color:#0f5a6b;background:#eef6f8}
+.agrow.t-beitrag .agt,.agrow.t-beitrag .agchip{color:#0f5a6b}
+.agrow.t-story{border-left-color:#e07a1f;background:#fff4e8}
+.agrow.t-story .agt,.agrow.t-story .agchip{color:#b4500a}
+.agrow.t-reel{border-left-color:#5b3fa0;background:#efeafa}
+.agrow.t-reel .agt,.agrow.t-reel .agchip{color:#5b3fa0}
+.agchip{font-weight:800;font-size:.8rem;letter-spacing:.04em;text-transform:uppercase}
+.agx small{color:#17663a}

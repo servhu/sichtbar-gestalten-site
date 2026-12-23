@@ -622,10 +622,12 @@
     liste.forEach(function (e) {
       if (e.datum !== lastD) { lastD = e.datum; agenda.appendChild(h('li', { class: 'agd', text: fmtDate(e.datum) })); }
       var p = e.post;
-      agenda.appendChild(h('li', {}, h('button', { class: 'agrow', type: 'button', onclick: function () { go(e.pi); } },
+      var tk = e.typ === 'Story' ? 'story' : e.typ === 'Reel' ? 'reel' : 'beitrag';
+      agenda.appendChild(h('li', {}, h('button', { class: 'agrow t-' + tk, type: 'button', onclick: function () { go(e.pi); } },
         h('span', { class: 'agt', text: e.uhr }),
         h('span', { class: 'agx' },
-          h('strong', { text: (e.typ === 'Story' ? '● Story · ' : e.typ === 'Reel' ? '▣ Reel · ' : '▣ Beitrag · ') + (p.label ? p.label + ': ' : '') + p.titel }),
+          h('span', { class: 'agchip', text: (tk === 'story' ? '● Story' : tk === 'reel' ? '▣ Reel' : '▣ Beitrag') }),
+          h('strong', { text: (p.label ? p.label + ': ' : '') + p.titel }),
           h('small', { text: '✓ ' + kalWer(p) + (e.plan ? ' · eingeplant' : ' · Termin noch nicht eingeplant') })))));
     });
     if (!liste.length) agenda.appendChild(h('li', { class: 'agleer', text: calSel ? 'An diesem Tag steht nichts an.' : 'In diesem Monat sind noch keine freigegebenen Beiträge eingetragen.' }));
@@ -636,7 +638,7 @@
       h('p', { class: 'lead', text: 'Hier stehen nur Beiträge und Storys, die ihr freigegeben habt. Jeder Eintrag zeigt, wann und von wem die Freigabe kam.' }),
       z.offen ? h('button', { class: 'btn primary', type: 'button', text: z.offen + (z.offen === 1 ? ' Beitrag wartet' : ' Beiträge warten') + ' noch auf Freigabe →', onclick: function () { go(firstOpen()); } }) : h('p', { class: 'kfrei', text: '✓ Alle Beiträge sind freigegeben.' }),
       nav, grid,
-      h('p', { class: 'small', text: '▣ Beitrag   ● Story · Tippe auf einen Tag, um nur diesen Tag zu sehen.' }),
+      h('p', { class: 'small calleg' }, h('span', { class: 'lg-b', text: '▣ Beitrag' }), ' ', h('span', { class: 'lg-s', text: '● Story' }), ' · Tippe auf einen Tag, um nur diesen Tag zu sehen.'),
       h('h3', { text: calSel ? fmtDate(calSel) : 'Alle Einträge im ' + mname }), agenda);
   }
   function renderFrei(p) {
