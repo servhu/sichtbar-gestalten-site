@@ -102,6 +102,37 @@ if ($a === 'admin_beitraege') {
     jout(['ok' => true, 'zahlen' => $res]);
 }
 
+if ($a === 'admin_anhaengen') {
+    // Neue Beiträge ans Ende anhängen (bestehende Beiträge, Freigaben und Kalender bleiben unberührt)
+    need_kunde($aslug);
+    $neu = $in['posts'] ?? null;
+    if (!is_array($neu) || !$neu) fail('posts fehlt.');
+    $res = locked($aslug, function () use ($aslug, $neu) {
+        $inh = load_posts($aslug);
+        $ids = [];
+        foreach ($inh['posts'] as $p) $ids[(string)($p['id'] ?? '')] = true;
+        foreach ($neu as $i => $p) {
+            $id = (string)($p['id'] ?? '');
+            if (!preg_match('/^[a-z0-9][a-z0-9-]{0,30}$/', $id) || $id === 'allgemein' || isset($ids[$id])) return "Beitrag $i: id ungültig oder schon vorhanden.";
+            $ids[$id] = true;
+            foreach (['titel', 'datum', 'uhr', 'caption'] as $f) if (!isset($p[$f]) || $p[$f] === '') return "Beitrag $id: Feld $f fehlt.";
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['datum']) || !preg_match('/^\d{2}:\d{2}$/', $p['uhr'])) return "Beitrag $id: datum/uhr Format.";
+            foreach (($p['bilder'] ?? []) as $b) {
+                if (!isset($b['datei']) || !is_file(kdir($aslug) . '/medien/' . $b['datei'])) return "Beitrag $id: Datei fehlt: " . ($b['datei'] ?? '?');
+            }
+            $p['rev'] = compute_rev($p, $aslug);
+            $inh['posts'][] = $p;
+        }
+        write_json(kdir($aslug) . '/posts.json', $inh);
+        $state = load_state($aslug);
+        add_event($state, 'inhalt', '', 'Beiträge ergänzt', count($neu) . ' neue Beiträge', 'wir');
+        save_state($aslug, $state);
+        return counts($inh, $state);
+    });
+    if (is_string($res)) fail($res);
+    jout(['ok' => true, 'zahlen' => $res]);
+}
+
 if ($a === 'admin_kalender') {
     // Kalendereinträge (eingeplante Beiträge/Storys) setzen, ohne Beiträge oder Freigaben anzufassen
     need_kunde($aslug);
