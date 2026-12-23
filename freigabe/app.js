@@ -40,7 +40,7 @@
     if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
     el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
   }
-  function mediaUrl(f) { return BASE + '&a=medium&f=' + encodeURIComponent(f); }
+  function mediaUrl(f, v) { return BASE + '&a=medium&f=' + encodeURIComponent(f) + (v ? '&v=' + v : ''); }
   function isoDate(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0); }
   function fmtDate(iso) {
     return isoDate(iso).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -360,10 +360,10 @@
     }
     var visual;
     if (b.typ === 'video') {
-      visual = h('video', { src: mediaUrl(b.datei) + '#t=0.1', controls: true, playsinline: true, preload: 'metadata', 'aria-label': p.titel });
+      visual = h('video', { src: mediaUrl(b.datei, b.v) + '#t=0.1', controls: true, playsinline: true, preload: 'metadata', 'aria-label': p.titel });
     } else {
-      visual = h('img', { src: mediaUrl(b.datei), alt: 'Vorschau ' + b.label + ': ' + p.titel, loading: 'lazy', tabindex: '0', title: 'Zum Vergrößern tippen',
-        onclick: function () { lightbox(mediaUrl(b.datei)); }, onkeydown: function (e) { if (e.key === 'Enter') lightbox(mediaUrl(b.datei)); } });
+      visual = h('img', { src: mediaUrl(b.datei, b.v), alt: 'Vorschau ' + b.label + ': ' + p.titel, loading: 'lazy', tabindex: '0', title: 'Zum Vergrößern tippen',
+        onclick: function () { lightbox(mediaUrl(b.datei, b.v)); }, onkeydown: function (e) { if (e.key === 'Enter') lightbox(mediaUrl(b.datei, b.v)); } });
     }
     if (b.format === 'f916' && b.typ !== 'video') {
       // Story wie bei Instagram

@@ -379,6 +379,10 @@ if ($a === 'daten') {
         $p['text_ts'] = $capT ? ($capT['ts'] ?? null) : null;
         $p['caption'] = $capEff;
         unset($p['rev']);
+        // Cache-Version je Bild (Änderungszeit der Datei), damit ausgetauschte Bilder sofort sichtbar werden
+        if (!empty($p['bilder']) && is_array($p['bilder'])) {
+            foreach ($p['bilder'] as $bi => $b) { $mf = kdir($slug) . '/medien/' . ($b['datei'] ?? ''); $p['bilder'][$bi]['v'] = is_file($mf) ? (int)filemtime($mf) : 0; }
+        }
         $out[] = $p;
     }
     $allg = [];
