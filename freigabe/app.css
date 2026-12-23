@@ -251,3 +251,26 @@ details.note.intro > summary{font-weight:700;cursor:pointer}
 
 .captionedit{width:100%;min-height:14rem;font:inherit;line-height:1.45;padding:.7rem;border:2px solid var(--line);border-radius:10px;resize:vertical;box-sizing:border-box;margin:.2rem 0 .4rem}
 .textchg{color:#0b5a2f;font-weight:600;margin-top:.5rem}
+
+/* Instagram-Kalender */
+.step.cal{font-size:1.1rem}
+.calnav{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin:1rem 0 .5rem}
+.calmon{font-size:1.2rem;text-transform:capitalize}
+.calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.calwd{text-align:center;font-weight:700;font-size:.85rem;color:var(--mut);padding:.2rem 0}
+.calday{font:inherit;display:flex;flex-direction:column;align-items:center;gap:.1rem;min-height:3.6rem;padding:.3rem .1rem;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);cursor:pointer}
+.calday.leer{border:0;background:transparent;cursor:default}
+.calday.has{background:var(--okbg);border-color:#9fd3b0}
+.calday.heute .cdn{background:var(--ink);color:#fff;border-radius:999px;padding:0 .45rem}
+.calday.sel{outline:3px solid var(--ink)}
+.cdn{font-weight:700}
+.cb,.cs{font-size:.72rem;font-weight:700;color:#17663a;line-height:1.1}
+.cs{font-weight:600}
+.agenda{list-style:none;padding:0;margin:.4rem 0 1rem}
+.agd{font-weight:800;margin-top:.9rem;padding-bottom:.2rem;border-bottom:2px solid var(--line)}
+.agrow{display:flex;gap:.8rem;width:100%;text-align:left;font:inherit;background:#fff;border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem;margin-top:.5rem;cursor:pointer;color:var(--ink)}
+.agt{flex:0 0 auto;font-weight:800;color:#17663a;min-width:3rem}
+.agx{display:grid;gap:.15rem}
+.agx small{color:#17663a;font-size:.88rem}
+.agleer{color:var(--mut);padding:.6rem 0}
+.kfrei{color:#17663a;font-weight:700}

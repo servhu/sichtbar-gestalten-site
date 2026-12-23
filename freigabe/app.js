@@ -135,6 +135,7 @@
   function stepNav() {
     var n = h('nav', { class: 'steps wrap', 'aria-label': 'Beiträge' });
     n.appendChild(h('button', { class: 'step home' + (idx === -1 ? ' cur' : ''), type: 'button', 'aria-label': 'Startseite', 'aria-current': idx === -1 ? 'step' : null, onclick: function () { go(-1); }, text: '⌂' }));
+    n.appendChild(h('button', { class: 'step cal' + (idx === -3 ? ' cur' : ''), type: 'button', 'aria-label': 'Kalender', 'aria-current': idx === -3 ? 'step' : null, onclick: function () { go(-3); }, text: '▦' }));
     function stepBtn(i) {
       var p = D.posts[i], s = statusInfo(p);
       return h('button', { class: 'step ' + s.cls + (i === idx ? ' cur' : ''), type: 'button', 'aria-label': (p.label || 'Beitrag') + ': ' + p.titel + ', ' + s.txt,
@@ -173,6 +174,7 @@
   function posText() {
     var last = D.posts.length;
     if (idx === -2) return 'Neue Inhalte';
+    if (idx === -3) return 'Kalender';
     if (idx < 0) return 'Start';
     if (idx >= last) return 'Übersicht';
     var frei = isFrei(D.posts[idx]), seq = frei ? seqFrei() : seqOffen();
@@ -185,13 +187,13 @@
       h('button', { class: 'btn ghost', type: 'button', disabled: nachbar(1) === null, onclick: function () { blaettern(1); }, 'aria-label': 'Weiter', text: 'Weiter →' })));
   }
   function render() {
-    var main = idx === -2 ? renderEinreichen() : (idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary()));
+    var main = idx === -2 ? renderEinreichen() : idx === -3 ? renderKalender() : (idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary()));
     var cp = idx >= 0 && idx < D.posts.length ? D.posts[idx] : null;
     document.body.classList.toggle('ist-frei', !!(cp && cp.status === 'frei' && !cp.geaendert));
     app.replaceChildren(header(), stepNav(), main, footer(), bottomBar());
   }
   function go(i) {
-    if (i < -2 || i > D.posts.length) return;
+    if (i < -3 || i > D.posts.length) return;
     saveDraft();
     idx = i; render(); scrollTop();
   }
@@ -540,11 +542,11 @@
   function firstOpen() { return naechsterOffener(-1); }
   function renderStart() {
     var S = D.start || {}, z = D.zahlen, pr = prof();
-    var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(firstOpen()); }, 'aria-label': 'Instagram-Beiträge ansehen' },
+    var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(-3); }, 'aria-label': 'Instagram: Kalender und Beiträge ansehen' },
       h('span', { class: 'klogo iglogo', 'aria-hidden': 'true' }),
       h('span', { class: 'ktext' }, h('strong', { text: 'Instagram' }), h('span', { class: 'khandle', text: pr.name ? '@' + pr.name : '' }),
         h('span', { class: 'kstand', text: keineOffen() ? 'Aktuell keine Freigaben nötig · ' + z.frei + ' Beiträge freigegeben' : z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
-      h('span', { class: 'kgo', text: 'Beiträge ansehen →' }));
+      h('span', { class: 'kgo', text: 'Kalender ansehen →' }));
     var st = S.statistik;
     var stat = (st && st.werte && st.werte.length) ? h('section', { class: 'kstat', 'aria-label': 'Kurz-Statistik Instagram' },
       h('h3', { text: st.titel || 'Kurz-Statistik' }),
@@ -565,6 +567,77 @@
       kundenInfo(),
       h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
       ig, postLists(), keineOffen() ? null : einBtn(), stat, fb);
+  }
+
+  // ---------- Instagram-Kalender: nur definitiv freigegebene Beiträge ----------
+  var calM = null, calSel = null;
+  function kalEintraege() {
+    var out = [], kal = D.kalender || [], hat = {};
+    kal.forEach(function (e) {
+      var pi = -1; D.posts.forEach(function (p, i) { if (p.id === e.post) pi = i; });
+      if (pi < 0 || !isFrei(D.posts[pi])) return;
+      if (e.typ === 'Beitrag') hat[e.post] = true;
+      out.push({ datum: e.datum, uhr: e.uhr, typ: e.typ, post: D.posts[pi], pi: pi, plan: true });
+    });
+    D.posts.forEach(function (p, i) {
+      if (!isFrei(p) || hat[p.id]) return;
+      var e = eff(p); out.push({ datum: e.datum, uhr: e.uhr, typ: 'Beitrag', post: p, pi: i, plan: false });
+    });
+    out.sort(function (a, b) { return (a.datum + a.uhr) < (b.datum + b.uhr) ? -1 : 1; });
+    return out;
+  }
+  function kalWer(p) {
+    return 'Freigegeben' + (p.status_ts ? ' am ' + fmtTs(p.status_ts) : '') + (p.status_name ? ' von ' + p.status_name : '');
+  }
+  function renderKalender() {
+    var E = kalEintraege(), pr = prof();
+    var heute = todayIso();
+    if (!calM) {
+      var first = null; E.forEach(function (e) { if (!first && e.datum >= heute) first = e.datum; });
+      var b = (first || (E[0] && E[0].datum) || heute).split('-'); calM = { y: +b[0], m: +b[1] - 1 };
+    }
+    var y = calM.y, m = calM.m, pre = '' + y + '-' + ('0' + (m + 1)).slice(-2) + '-';
+    var byDay = {}; E.forEach(function (e) { if (e.datum.indexOf(pre) === 0) (byDay[e.datum] = byDay[e.datum] || []).push(e); });
+    var first0 = new Date(y, m, 1, 12), lead = (first0.getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate();
+    var grid = h('div', { class: 'calgrid', role: 'grid' });
+    ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].forEach(function (w) { grid.appendChild(h('div', { class: 'calwd', text: w })); });
+    for (var k = 0; k < lead; k++) grid.appendChild(h('div', { class: 'calday leer' }));
+    for (var d = 1; d <= nd; d++) (function (d) {
+      var iso = pre + ('0' + d).slice(-2), L = byDay[iso] || [];
+      var nb = L.filter(function (e) { return e.typ !== 'Story'; }).length, ns = L.length - nb;
+      var cell = h('button', { class: 'calday' + (L.length ? ' has' : '') + (iso === heute ? ' heute' : '') + (calSel === iso ? ' sel' : ''), type: 'button',
+        'aria-label': fmtDate(iso) + (L.length ? ': ' + nb + ' Beiträge, ' + ns + ' Storys' : ''), onclick: function () { calSel = calSel === iso ? null : iso; render(); } },
+        h('span', { class: 'cdn', text: String(d) }),
+        nb ? h('span', { class: 'cb', text: '▣ ' + nb }) : null, ns ? h('span', { class: 'cs', text: '● ' + ns }) : null);
+      grid.appendChild(cell);
+    })(d);
+    var mname = new Date(y, m, 1, 12).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    var nav = h('div', { class: 'calnav' },
+      h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'Vorheriger Monat', text: '←', onclick: function () { calM = { y: m ? y : y - 1, m: m ? m - 1 : 11 }; calSel = null; render(); } }),
+      h('strong', { class: 'calmon', text: mname }),
+      h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'Nächster Monat', text: '→', onclick: function () { calM = { y: m < 11 ? y : y + 1, m: m < 11 ? m + 1 : 0 }; calSel = null; render(); } }));
+    var liste = E.filter(function (e) { return calSel ? e.datum === calSel : e.datum.indexOf(pre) === 0; });
+    var agenda = h('ul', { class: 'agenda' });
+    var lastD = '';
+    liste.forEach(function (e) {
+      if (e.datum !== lastD) { lastD = e.datum; agenda.appendChild(h('li', { class: 'agd', text: fmtDate(e.datum) })); }
+      var p = e.post;
+      agenda.appendChild(h('li', {}, h('button', { class: 'agrow', type: 'button', onclick: function () { go(e.pi); } },
+        h('span', { class: 'agt', text: e.uhr }),
+        h('span', { class: 'agx' },
+          h('strong', { text: (e.typ === 'Story' ? '● Story · ' : '▣ Beitrag · ') + (p.label ? p.label + ': ' : '') + p.titel }),
+          h('small', { text: '✓ ' + kalWer(p) + (e.plan ? ' · eingeplant' : ' · Termin noch nicht eingeplant') })))));
+    });
+    if (!liste.length) agenda.appendChild(h('li', { class: 'agleer', text: calSel ? 'An diesem Tag steht nichts an.' : 'In diesem Monat sind noch keine freigegebenen Beiträge eingetragen.' }));
+    var z = D.zahlen;
+    return h('main', { class: 'wrap kalender', id: 'main' },
+      h('p', { class: 'kicker', text: 'Instagram' + (pr.name ? ' · @' + pr.name : '') }),
+      h('h2', { text: 'Kalender der freigegebenen Beiträge' }),
+      h('p', { class: 'lead', text: 'Hier stehen nur Beiträge und Storys, die ihr freigegeben habt. Jeder Eintrag zeigt, wann und von wem die Freigabe kam.' }),
+      z.offen ? h('button', { class: 'btn primary', type: 'button', text: z.offen + (z.offen === 1 ? ' Beitrag wartet' : ' Beiträge warten') + ' noch auf Freigabe →', onclick: function () { go(firstOpen()); } }) : h('p', { class: 'kfrei', text: '✓ Alle Beiträge sind freigegeben.' }),
+      nav, grid,
+      h('p', { class: 'small', text: '▣ Beitrag   ● Story · Tippe auf einen Tag, um nur diesen Tag zu sehen.' }),
+      h('h3', { text: calSel ? fmtDate(calSel) : 'Alle Einträge im ' + mname }), agenda);
   }
   function renderFrei(p) {
     var widerruf = h('button', { class: 'btn warn big', type: 'button', text: 'Freigabe widerrufen', onclick: function () {

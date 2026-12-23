@@ -311,7 +311,7 @@ if ($a === 'daten') {
     $allg = [];
     foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === 'allgemein') $allg[] = $k;
     jout(['ok' => true, 'kunde' => ['name' => $kunde['name'] ?? ''], 'intro' => $posts['intro'] ?? '', 'stand' => $posts['stand'] ?? '', 'logo' => $posts['logo'] ?? '',
-        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
+        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'kalender' => $posts['kalender'] ?? [], 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
 }
 
 if ($a === 'medium') {

@@ -102,6 +102,28 @@ if ($a === 'admin_beitraege') {
     jout(['ok' => true, 'zahlen' => $res]);
 }
 
+if ($a === 'admin_kalender') {
+    // Kalendereinträge (eingeplante Beiträge/Storys) setzen, ohne Beiträge oder Freigaben anzufassen
+    need_kunde($aslug);
+    $kal = $in['kalender'] ?? null;
+    if (!is_array($kal)) fail('kalender fehlt.');
+    $out = [];
+    foreach ($kal as $i => $e) {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($e['datum'] ?? '')) || !preg_match('/^\d{2}:\d{2}$/', (string)($e['uhr'] ?? ''))) fail("Eintrag $i: datum/uhr Format.");
+        $typ = (string)($e['typ'] ?? 'Beitrag');
+        if (!in_array($typ, ['Beitrag', 'Story', 'Reel'], true)) fail("Eintrag $i: typ ungültig.");
+        $out[] = ['datum' => $e['datum'], 'uhr' => $e['uhr'], 'typ' => $typ, 'post' => clip($e['post'] ?? '', 40), 'titel' => clip($e['titel'] ?? '', 120)];
+    }
+    usort($out, function ($x, $y) { return strcmp($x['datum'] . $x['uhr'], $y['datum'] . $y['uhr']); });
+    $res = locked($aslug, function () use ($aslug, $out) {
+        $p = load_posts($aslug);
+        $p['kalender'] = $out;
+        write_json(kdir($aslug) . '/posts.json', $p);
+        return count($out);
+    });
+    jout(['ok' => true, 'eintraege' => $res]);
+}
+
 if ($a === 'admin_upload') {
     need_kunde($aslug);
     if (empty($_FILES['f'])) fail('Keine Datei empfangen (PHP-Limit? post_max_size=' . ini_get('post_max_size') . ', upload_max_filesize=' . ini_get('upload_max_filesize') . ').');
