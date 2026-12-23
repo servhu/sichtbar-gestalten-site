@@ -213,6 +213,79 @@ function effective_caption($p, $state) {
     if ($t && ($t['basis'] ?? '') === caption_basis($p) && isset($t['caption']) && $t['caption'] !== '') return [$t['caption'], $t];
     return [(string)($p['caption'] ?? ''), null];
 }
+// Wortweiser Vergleich zweier Texte (Original gegen geaenderte Fassung): Liste aus ['=', 'alt/gleich'], ['-', 'geloescht'], ['+', 'neu']
+function wd_tokens($s) {
+    $t = preg_split('/(\s+)/u', (string)$s, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+    return is_array($t) ? $t : [];
+}
+function word_diff($a, $b) {
+    $x = wd_tokens($a); $y = wd_tokens($b); $n = count($x); $m = count($y);
+    if ($n * $m > 4000000) return [['-', (string)$a], ['+', (string)$b]];
+    $L = array_fill(0, $n + 1, array_fill(0, $m + 1, 0));
+    for ($i = $n - 1; $i >= 0; $i--) for ($j = $m - 1; $j >= 0; $j--)
+        $L[$i][$j] = $x[$i] === $y[$j] ? $L[$i + 1][$j + 1] + 1 : max($L[$i + 1][$j], $L[$i][$j + 1]);
+    $ops = []; $del = ''; $ins = ''; $same = '';
+    $flush = function () use (&$ops, &$del, &$ins, &$same) {
+        if ($same !== '') { $ops[] = ['=', $same]; $same = ''; }
+        if ($del !== '') { $ops[] = ['-', $del]; $del = ''; }
+        if ($ins !== '') { $ops[] = ['+', $ins]; $ins = ''; }
+    };
+    $i = 0; $j = 0;
+    while ($i < $n || $j < $m) {
+        if ($i < $n && $j < $m && $x[$i] === $y[$j]) {
+            if ($del !== '' || $ins !== '') { if ($del !== '') $ops[] = ['-', $del]; if ($ins !== '') $ops[] = ['+', $ins]; $del = ''; $ins = ''; }
+            $same .= $x[$i]; $i++; $j++;
+        } elseif ($j >= $m || ($i < $n && $L[$i + 1][$j] >= $L[$i][$j + 1])) {
+            if ($same !== '') { $ops[] = ['=', $same]; $same = ''; }
+            $del .= $x[$i]; $i++;
+        } else {
+            if ($same !== '') { $ops[] = ['=', $same]; $same = ''; }
+            $ins .= $y[$j]; $j++;
+        }
+    }
+    $flush();
+    return $ops;
+}
+// Als Text: [-geloescht-]{+neu+}, damit es auch in einer Mail lesbar ist
+function wd_text($ops) {
+    $o = '';
+    foreach ($ops as $op) $o .= $op[0] === '=' ? $op[1] : ($op[0] === '-' ? '[-' . $op[1] . '-]' : '{+' . $op[1] . '+}');
+    return $o;
+}
+// Termin, wie er fuer diesen Beitrag jetzt gilt (Wunsch des Kunden, solange er zur aktuellen Fassung passt, sonst unser Vorschlag)
+function eff_termin($p, $state) {
+    $w = $state['termine'][$p['id'] ?? ''] ?? null;
+    if ($w && ($w['rev'] ?? '') === ($p['rev'] ?? '')) return [(string)$w['datum'], (string)$w['uhr'], true];
+    return [(string)($p['datum'] ?? ''), (string)($p['uhr'] ?? ''), false];
+}
+// Protokoll: alle Entscheidungen, Aenderungen und Nachrichten in zeitlicher Reihenfolge (aelteste zuerst)
+function protokoll($state) {
+    $typen = ['freigabe', 'zurueck', 'zuruecknahme', 'termin', 'text', 'kommentar', 'antwort', 'einreichung'];
+    $out = [];
+    foreach ($state['ereignisse'] as $e) {
+        $typ = (string)($e['typ'] ?? '');
+        if (!in_array($typ, $typen, true)) continue;
+        $r = ['id' => $e['id'], 'ts' => $e['ts'], 'typ' => $typ, 'titel' => (string)($e['titel'] ?? ''), 'name' => (string)($e['name'] ?? ''),
+            'text' => $typ === 'text' ? '' : (string)($e['text'] ?? '')];
+        foreach (['datum', 'uhr', 'termin_datum', 'termin_uhr', 'termin_art', 'textfassung', 'diff', 'rev', 'anzahl'] as $k) if (isset($e[$k])) $r[$k] = $e[$k];
+        $out[] = $r;
+    }
+    return $out;
+}
+const PROT_WAS = ['freigabe' => 'hat freigegeben', 'zurueck' => 'hat zurückgestellt', 'zuruecknahme' => 'hat auf „offen“ zurückgesetzt (Freigabe widerrufen)', 'termin' => 'hat den Termin geändert',
+    'text' => 'hat den Text geändert', 'kommentar' => 'hat kommentiert', 'antwort' => 'hat geantwortet', 'einreichung' => 'hat neue Inhalte eingereicht'];
+function protokoll_zeilen($liste) {
+    $o = '';
+    foreach ($liste as $r) {
+        $wer = $r['typ'] === 'antwort' ? 'sichtbar gestalten' : ($r['name'] !== '' ? $r['name'] : 'Kunde');
+        $o .= de_datum($r['ts']) . ' · ' . $wer . ' ' . (PROT_WAS[$r['typ']] ?? $r['typ']) . ($r['titel'] !== '' ? ' · ' . $r['titel'] : '') . "\n";
+        if ($r['typ'] === 'freigabe' && !empty($r['termin_datum'])) $o .= '    Freigegebene Fassung: Termin ' . $r['termin_datum'] . ' ' . ($r['termin_uhr'] ?? '') . ' Uhr (' . (($r['termin_art'] ?? '') === 'wunsch' ? 'Wunsch des Kunden' : 'unser Vorschlag') . '), Text: ' . (($r['textfassung'] ?? '') === 'geaendert' ? 'vom Kunden geändert' : 'Originaltext') . (!empty($r['rev']) ? ', Fassung ' . $r['rev'] : '') . "\n";
+        if ($r['typ'] === 'termin') $o .= '    ' . (!empty($r['datum']) ? 'Neuer Termin: ' . $r['datum'] . ' ' . ($r['uhr'] ?? '') . ' Uhr' : 'Wieder unser Vorschlag') . "\n";
+        if ($r['typ'] === 'text' && !empty($r['diff'])) $o .= '    Änderung (markiert): ' . str_replace("\n", "\n    ", $r['diff']) . "\n";
+        if ($r['text'] !== '') $o .= '    ' . ($r['typ'] === 'zurueck' ? 'Grund: ' : '') . str_replace("\n", "\n    ", $r['text']) . "\n";
+    }
+    return $o;
+}
 function counts($posts, $state) {
     $c = ['gesamt' => count($posts['posts']), 'frei' => 0, 'zurueck' => 0, 'offen' => 0];
     foreach ($posts['posts'] as $p) {
@@ -314,6 +387,11 @@ if ($a === 'daten') {
         'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'kalender' => $posts['kalender'] ?? [], 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
 }
 
+if ($a === 'protokoll') {
+    $state = load_state($slug);
+    jout(['ok' => true, 'kunde' => $kunde['name'] ?? '', 'eintraege' => array_reverse(protokoll($state))]);
+}
+
 if ($a === 'medium') {
     $f = (string)($_GET['f'] ?? '');
     if (!preg_match('/^[a-z0-9][a-z0-9._-]{0,80}\.(jpg|jpeg|png|webp|mp4)$/', $f)) { http_response_code(404); exit; }
@@ -364,15 +442,18 @@ if ($a === 'text') {
         else $state['texte'][$pid] = ['caption' => $neuText, 'basis' => caption_basis($p), 'ts' => time(), 'name' => $name];
         // Schon freigegeben? Dann muss die neue Fassung erneut freigegeben werden
         if (!empty($state['posts'][$pid]['status'])) $state['posts'][$pid] = ['status' => null, 'rev' => $p['rev'] ?? '', 'ts' => time(), 'name' => $name];
-        add_event($state, 'text', $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $neuText, $name);
+        $diff = $neuText === trim($orig) ? '' : wd_text(word_diff($orig, $neuText)); // Unterschied zu unserem Originaltext
+        add_event($state, 'text', $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $neuText, $name, $diff !== '' ? ['diff' => $diff] : ['diff' => '', 'zurueckgesetzt' => true]);
         save_state($slug, $state);
-        return ['state' => $state, 'geaendert' => true, 'vorher' => $vorher];
+        return ['state' => $state, 'geaendert' => true, 'vorher' => $vorher, 'diff' => $diff];
     });
     $z = counts($posts, $res['state']);
     if ($res['geaendert']) {
         $cfg2 = config(); $kn = $cfg2['kunden'][$slug]['name'] ?? $slug;
         $titel = trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? ''));
-        $body = "$kn: Bei $titel wurde der Text geändert (noch nicht freigegeben).\r\nVon: $name\r\n\r\nNeue Fassung:\r\n" . str_replace("\n", "\r\n", $neuText)
+        $body = "$kn: Bei $titel wurde der Text geändert (noch nicht freigegeben).\r\nVon: $name\r\n"
+            . ($res['diff'] !== '' ? "\r\nÄnderungen gegenüber unserem Originaltext (gelöscht = [-so-], neu = {+so+}):\r\n" . str_replace("\n", "\r\n", $res['diff']) . "\r\n" : "\r\nDer Text ist wieder unser Originaltext.\r\n")
+            . "\r\nNeue Fassung:\r\n" . str_replace("\n", "\r\n", $neuText)
             . "\r\n\r\nVorherige Fassung:\r\n" . str_replace("\n", "\r\n", $res['vorher']) . "\r\n\r\nZeit: " . de_datum(time()) . "\r\n";
         $ok = notify_mail(recipients_for($cfg2, $slug), "Freigabe $kn: " . ($p['label'] ?? 'Beitrag') . ' Text geändert', $body);
     } else $ok = true;
@@ -403,6 +484,7 @@ if ($a === 'aktion' || $a === 'kommentar') {
     if ($pid === 'allgemein') { if ($aktion !== 'kommentar') fail('Unbekannter Beitrag.'); $p = ['id' => 'allgemein', 'titel' => 'Allgemeine Nachricht', 'label' => '']; }
     else { $p = post_by_id($posts, $pid); if (!$p) fail('Unbekannter Beitrag.'); }
     if ($aktion === 'kommentar' && $text === '') fail('Bitte schreibe einen Text.');
+    if ($aktion === 'zurueckstellen' && $text === '') fail('Bitte schreibe kurz, was wir ändern sollen.');
     $res = locked($slug, function () use ($slug, $p, $pid, $aktion, $text, $name, $posts, $wDatum, $wUhr) {
         $state = load_state($slug);
         $typ = $aktion === 'freigeben' ? 'freigabe' : ($aktion === 'zurueckstellen' ? 'zurueck' : ($aktion === 'zuruecknehmen' ? 'zuruecknahme' : ($aktion === 'termin' ? 'termin' : 'kommentar')));
@@ -419,7 +501,14 @@ if ($a === 'aktion' || $a === 'kommentar') {
             $kid = $state['next']++;
             $state['kommentare'][] = ['id' => $kid, 'post' => $pid, 'art' => 'kunde', 'text' => $text, 'name' => $name, 'ts' => time(), 'aktion' => $typ];
         }
-        add_event($state, $typ, $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $text, $name, $aktion === 'termin' ? ['datum' => $wDatum, 'uhr' => $wUhr] : []);
+        $extra = [];
+        if ($aktion === 'termin') $extra = ['datum' => $wDatum, 'uhr' => $wUhr];
+        elseif ($aktion === 'freigeben' && $pid !== 'allgemein') {
+            // Festhalten, was genau freigegeben wurde (Termin, Textfassung, Stand des Beitrags)
+            list($fd, $fu, $fw) = eff_termin($p, $state);
+            $extra = ['termin_datum' => $fd, 'termin_uhr' => $fu, 'termin_art' => $fw ? 'wunsch' : 'vorschlag', 'textfassung' => effective_caption($p, $state)[1] ? 'geaendert' : 'original', 'rev' => (string)($p['rev'] ?? '')];
+        }
+        add_event($state, $typ, $pid, trim(($p['label'] ?? '') . ' ' . ($p['titel'] ?? '')), $text, $name, $extra);
         save_state($slug, $state);
         return ['state' => $state, 'typ' => $typ];
     });
@@ -438,7 +527,7 @@ if ($a === 'aktion' || $a === 'kommentar') {
     $body = "$kn: $titel wurde $was.\r\n"
         . $terminZeile
         . ($name !== '' ? "Von: $name\r\n" : '')
-        . ($text !== '' ? "\r\nKommentar:\r\n" . str_replace(["\r\n", "\n"], "\r\n", $text) . "\r\n" : '')
+        . ($text !== '' ? "\r\n" . ($aktion === 'zurueckstellen' ? 'Grund fürs Zurückstellen' : 'Kommentar') . ":\r\n" . str_replace(["\r\n", "\n"], "\r\n", $text) . "\r\n" : '')
         . "\r\nStand: {$z['frei']} von {$z['gesamt']} freigegeben, {$z['zurueck']} zurückgestellt, {$z['offen']} offen.\r\n"
         . 'Zeit: ' . de_datum(time()) . "\r\n";
     $subj = "Freigabe $kn: " . ($p['label'] ?? 'Nachricht') . ' ' . $was;

@@ -231,7 +231,8 @@ if ($a === 'admin_ereignisse') {
         $w = $state['termine'][$p['id']] ?? null;
         $pp[] = ['id' => $p['id'], 'label' => $p['label'] ?? '', 'titel' => $p['titel'], 'status' => $st ?: 'offen', 'seit_aenderung_offen' => $geaendert,
             'vorschlag' => $p['datum'] . ' ' . $p['uhr'], 'wunsch' => $w ? $w['datum'] . ' ' . $w['uhr'] : null,
-            'text_geaendert' => (bool)effective_caption($p, $state)[1], 'caption' => effective_caption($p, $state)[0]];
+            'text_geaendert' => (bool)effective_caption($p, $state)[1], 'caption' => effective_caption($p, $state)[0],
+            'text_diff' => effective_caption($p, $state)[1] ? wd_text(word_diff((string)($p['caption'] ?? ''), effective_caption($p, $state)[0])) : ''];
     }
     jout(['ok' => true, 'zahlen' => counts($posts, $state), 'letzter_login' => isset($state['letzter_login']) ? de_datum($state['letzter_login']) : null,
         'beitraege' => $pp, 'neue_ereignisse' => $ev, 'letzte_ereignis_id' => $state['next'] - 1, 'kommentare' => $state['kommentare']]);
@@ -256,6 +257,19 @@ if ($a === 'admin_eingang_datei') {
     readfile($p); exit;
 }
 
+// Protokoll des Kunden: wer hat wann was freigegeben, zurueckgestellt, geaendert, kommentiert (JSON oder &format=txt)
+if ($a === 'admin_protokoll') {
+    need_kunde($aslug);
+    $liste = protokoll(load_state($aslug));
+    if ((string)($_GET['format'] ?? '') === 'txt') {
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Protokoll Freigabe ' . (config()['kunden'][$aslug]['name'] ?? $aslug) . ', Stand ' . de_datum(time()) . "\n\n" . protokoll_zeilen($liste);
+        exit;
+    }
+    foreach ($liste as $i => $r) $liste[$i]['zeit'] = de_datum($r['ts']);
+    jout(['ok' => true, 'eintraege' => array_reverse($liste)]);
+}
+
 if ($a === 'admin_antwort') {
     need_kunde($aslug);
     $pid = (string)($in['post'] ?? ''); $text = clip($in['text'] ?? '', 2000);
@@ -265,6 +279,8 @@ if ($a === 'admin_antwort') {
     $r = locked($aslug, function () use ($aslug, $pid, $text) {
         $state = load_state($aslug); $kid = $state['next']++;
         $state['kommentare'][] = ['id' => $kid, 'post' => $pid, 'art' => 'wir', 'text' => $text, 'name' => 'sichtbar gestalten', 'ts' => time(), 'aktion' => 'antwort'];
+        $pp = $pid === 'allgemein' ? null : post_by_id(load_posts($aslug), $pid);
+        add_event($state, 'antwort', $pid, $pp ? trim(($pp['label'] ?? '') . ' ' . ($pp['titel'] ?? '')) : 'Allgemeine Nachricht', $text, 'sichtbar gestalten');
         save_state($aslug, $state); return $kid;
     });
     jout(['ok' => true, 'id' => $r]);

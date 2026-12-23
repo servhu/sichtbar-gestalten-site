@@ -8,6 +8,7 @@
   var D = null, idx = -1, busy = false;
   var tabs = {}, drafts = {}, termine = {};
   var nameVal = '';
+  var prot = null; // Protokoll (wird beim Öffnen geladen)
   try { nameVal = localStorage.getItem('sgf_name') || ''; } catch (e) {}
 
   // ---------- Hilfsfunktionen ----------
@@ -78,6 +79,47 @@
     return { datum: w ? w.datum : p.datum, uhr: w ? w.uhr : p.uhr, wunsch: !!w };
   }
   function scrollTop() { window.scrollTo(0, 0); }
+
+  // Wortweiser Vergleich: Liste aus ['=', text], ['-', gelöscht], ['+', neu]
+  function wdTokens(t) { return String(t || '').split(/(\s+)/).filter(function (x) { return x !== ''; }); }
+  function wordDiff(a, b) {
+    var x = wdTokens(a), y = wdTokens(b), n = x.length, m = y.length;
+    if (n * m > 4000000) return [['-', String(a || '')], ['+', String(b || '')]];
+    var w = m + 1, L = new Uint16Array((n + 1) * w), i, j;
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--)
+      L[i * w + j] = x[i] === y[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    var ops = [], same = '', del = '', ins = '';
+    function flushChange() { if (del) ops.push(['-', del]); if (ins) ops.push(['+', ins]); del = ''; ins = ''; }
+    function flushSame() { if (same) ops.push(['=', same]); same = ''; }
+    i = 0; j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && x[i] === y[j]) { flushChange(); same += x[i]; i++; j++; }
+      else if (j >= m || (i < n && L[(i + 1) * w + j] >= L[i * w + j + 1])) { flushSame(); del += x[i]; i++; }
+      else { flushSame(); ins += y[j]; j++; }
+    }
+    flushChange(); flushSame();
+    return ops;
+  }
+  // Gespeicherte Markierung [-gelöscht-]{+neu+} wieder in eine Liste verwandeln
+  function parseMarks(str) {
+    var ops = [], re = /\[-([\s\S]*?)-\]|\{\+([\s\S]*?)\+\}/g, last = 0, m;
+    str = String(str || '');
+    while ((m = re.exec(str))) {
+      if (m.index > last) ops.push(['=', str.slice(last, m.index)]);
+      ops.push(m[1] !== undefined ? ['-', m[1]] : ['+', m[2]]);
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) ops.push(['=', str.slice(last)]);
+    return ops;
+  }
+  function diffView(ops) {
+    var box = h('p', { class: 'diffbox' });
+    ops.forEach(function (o) {
+      if (o[0] === '=') box.appendChild(document.createTextNode(o[1]));
+      else box.appendChild(h(o[0] === '-' ? 'del' : 'ins', { class: o[0] === '-' ? 'dl' : 'in', text: o[1] }));
+    });
+    return box;
+  }
 
   // ---------- Anmeldung ----------
   function renderLogin(msg) {
@@ -158,7 +200,7 @@
   function seqFrei() { var r = []; D.posts.forEach(function (p, i) { if (isFrei(p)) r.push(i); }); return r; }
   function nachbar(dir) {
     var last = D.posts.length;
-    if (idx === -2) return dir < 0 ? -1 : null;
+    if (idx === -2 || idx === -4) return dir < 0 ? -1 : null;
     if (idx < 0) { var o = seqOffen(); return dir > 0 ? (o.length ? o[0] : last) : null; }
     if (idx >= last) { var o2 = seqOffen(); return dir < 0 ? (o2.length ? o2[o2.length - 1] : -1) : null; }
     var seq = isFrei(D.posts[idx]) ? seqFrei() : seqOffen(), k = seq.indexOf(idx);
@@ -175,6 +217,7 @@
     var last = D.posts.length;
     if (idx === -2) return 'Neue Inhalte';
     if (idx === -3) return 'Kalender';
+    if (idx === -4) return 'Protokoll';
     if (idx < 0) return 'Start';
     if (idx >= last) return 'Übersicht';
     var frei = isFrei(D.posts[idx]), seq = frei ? seqFrei() : seqOffen();
@@ -187,20 +230,21 @@
       h('button', { class: 'btn ghost', type: 'button', disabled: nachbar(1) === null, onclick: function () { blaettern(1); }, 'aria-label': 'Weiter', text: 'Weiter →' })));
   }
   function render() {
-    var main = idx === -2 ? renderEinreichen() : idx === -3 ? renderKalender() : (idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary()));
+    var main = idx === -2 ? renderEinreichen() : idx === -3 ? renderKalender() : idx === -4 ? renderProtokoll() : (idx < 0 ? renderStart() : (idx < D.posts.length ? renderPost(D.posts[idx]) : renderSummary()));
     var cp = idx >= 0 && idx < D.posts.length ? D.posts[idx] : null;
     document.body.classList.toggle('ist-frei', !!(cp && cp.status === 'frei' && !cp.geaendert));
     app.replaceChildren(header(), stepNav(), main, footer(), bottomBar());
   }
   function go(i) {
-    if (i < -3 || i > D.posts.length) return;
+    if (i < -4 || i > D.posts.length) return;
     saveDraft();
     idx = i; render(); scrollTop();
   }
   function footer() {
     return h('footer', { class: 'foot wrap' },
       D.fusszeile ? h('p', { text: D.fusszeile }) : null,
-      h('p', {}, h('a', { href: '/impressum.html', target: '_blank', rel: 'noopener', text: 'Impressum' }), ' · ',
+      h('p', {}, h('button', { class: 'link', type: 'button', text: 'Protokoll', onclick: openProtokoll }), ' · ',
+        h('a', { href: '/impressum.html', target: '_blank', rel: 'noopener', text: 'Impressum' }), ' · ',
         h('a', { href: '/datenschutz.html', target: '_blank', rel: 'noopener', text: 'Datenschutz' }), ' · ',
         h('button', { class: 'link', type: 'button', text: 'Abmelden', onclick: function () { api('logout', {}).then(function () { D = null; renderLogin(''); }); } })));
   }
@@ -285,7 +329,13 @@
     var full = h('p', { class: 'caption' }); igText(full, p.caption || '');
     sec.appendChild(h('p', { class: 'small', text: 'Bei Instagram ist er zuerst gekürzt und klappt mit „mehr“ auf. Bitte lies hier einmal alles.' }));
     sec.appendChild(full);
-    if (p.text_geaendert) sec.appendChild(h('p', { class: 'small textchg', text: '✎ Text geändert' + (p.text_von ? ' von ' + p.text_von : '') + (p.text_ts ? ' · ' + fmtTs(p.text_ts) : '') + '. Diese Fassung wird gepostet.' }));
+    if (p.text_geaendert) {
+      sec.appendChild(h('p', { class: 'small textchg', text: '✎ Text geändert' + (p.text_von ? ' von ' + p.text_von : '') + (p.text_ts ? ' · ' + fmtTs(p.text_ts) : '') + '. Diese Fassung wird gepostet.' }));
+      var dv = h('details', { class: 'tdiff' }, h('summary', { text: 'Änderungen am Text anzeigen' }),
+        h('p', { class: 'small difflegend' }, h('del', { class: 'dl', text: 'Rot durchgestrichen' }), ' = entfernt, ', h('ins', { class: 'in', text: 'grün' }), ' = neu, im Vergleich zu unserem Originaltext.'),
+        diffView(wordDiff(p.caption_orig || '', p.caption || '')));
+      sec.appendChild(dv);
+    }
     if (kannEdit) {
       sec.appendChild(h('div', { class: 'tbtns' },
         h('button', { class: 'btn ghost', type: 'button', text: '✎ Text bearbeiten', onclick: function () { saveDraft(); editCap[p.id] = p.caption || ''; render(); } }),
@@ -674,8 +724,17 @@
       var hier = idx;
       send('aktion', pl({ aktion: 'freigeben' }), 'Freigegeben, danke!', function () { return naechsterOffener(hier); }); } }, '✓ Freigeben');
     var backBtn = h('button', { class: 'btn warn big', type: 'button', onclick: function () {
-      if (!ta.value.trim() && !confirm('Du hast noch keinen Kommentar geschrieben. Trotzdem zurückstellen?')) { ta.focus(); return; }
+      if (!ta.value.trim()) {
+        ta.classList.add('need'); ta.focus(); ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast('Bitte schreibe kurz, was wir ändern sollen. Dann tippe noch einmal auf „Zurückstellen“.', true); return;
+      }
       send('aktion', pl({ aktion: 'zurueckstellen' }), 'Zurückgestellt. Wir melden uns.'); } }, 'Zurückstellen');
+    ta.addEventListener('input', function () { ta.classList.remove('need'); });
+    var gruende = h('div', { class: 'grundrow', role: 'group', 'aria-label': 'Schnellauswahl für den Grund' }, h('span', { class: 'small', text: 'Grund wählen:' }),
+      ['Anderer Termin', 'Text ändern', 'Bild oder Video ändern', 'Etwas anderes'].map(function (g) {
+        return h('button', { class: 'btn ghost sm', type: 'button', text: g, onclick: function () {
+          ta.value = ta.value.trim() ? g + ': ' + ta.value.trim() : g + ': '; drafts[p.id] = ta.value; ta.classList.remove('need'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } });
+      }));
     var comBtn = h('button', { class: 'btn ghost', type: 'button', text: 'Nur Kommentar senden', onclick: function () {
       if (!ta.value.trim()) { toast('Bitte schreibe zuerst einen Text.', true); ta.focus(); return; }
       send('kommentar', pl({}), 'Kommentar gesendet, danke!'); } });
@@ -695,9 +754,57 @@
           terminBlock(p),
           h('section', { class: 'decide' }, h('h3', { text: 'Deine Entscheidung' }), banner,
             h('div', { class: 'btnrow' }, okBtn, backBtn),
-            h('label', { class: 'lbl', for: 'ctext', text: 'Kommentar oder Änderungswunsch (optional)' }), ta, nm,
+            h('p', { class: 'small', text: 'Beim Zurückstellen brauchen wir kurz den Grund, damit wir es gleich richtig machen können.' }),
+            h('label', { class: 'lbl', for: 'ctext', text: 'Kommentar oder Änderungswunsch (beim Zurückstellen bitte ausfüllen)' }), gruende, ta, nm,
             h('div', { class: 'tbtns' }, comBtn),
             thread(p.kommentare)))));
+  }
+
+  // ---------- Protokoll: wer hat wann was freigegeben, geändert oder geschrieben ----------
+  function openProtokoll() {
+    saveDraft();
+    api('protokoll').then(function (j) {
+      if (j._status === 401) { D = null; renderLogin('Bitte melde dich neu an.'); return; }
+      if (!j.ok) { toast(j.message || 'Das Protokoll konnte nicht geladen werden.', true); return; }
+      prot = j.eintraege || []; idx = -4; render(); scrollTop();
+    });
+  }
+  var PWAS = { freigabe: 'hat freigegeben', zurueck: 'hat zurückgestellt', zuruecknahme: 'hat die Freigabe widerrufen (wieder offen)', termin: 'hat den Termin geändert',
+    text: 'hat den Text geändert', kommentar: 'hat kommentiert', antwort: 'hat geantwortet', einreichung: 'hat neue Inhalte eingereicht' };
+  var PICON = { freigabe: '✓', zurueck: '↩', zuruecknahme: '↺', termin: '📅', text: '✎', kommentar: '💬', antwort: '💬', einreichung: '+' };
+  function protDetail(r) {
+    var out = [];
+    if (r.typ === 'freigabe' && r.termin_datum) {
+      out.push(h('p', { class: 'pdet', text: 'Freigegeben wurde: Termin ' + fmtDate(r.termin_datum) + ', ca. ' + r.termin_uhr + ' Uhr (' + (r.termin_art === 'wunsch' ? 'Wunsch des Kunden' : 'unser Vorschlag') + '), Text: ' + (r.textfassung === 'geaendert' ? 'vom Kunden geänderte Fassung' : 'unser Originaltext') + '.' }));
+    }
+    if (r.typ === 'termin') out.push(h('p', { class: 'pdet', text: r.datum ? 'Neuer Termin: ' + fmtDate(r.datum) + ', ca. ' + r.uhr + ' Uhr' : 'Wieder unser Terminvorschlag.' }));
+    if (r.typ === 'text') out.push(r.diff ? h('div', { class: 'pdet' }, diffView(parseMarks(r.diff))) : h('p', { class: 'pdet', text: 'Der Text ist wieder unser Originaltext.' }));
+    if (r.typ === 'einreichung' && r.anzahl) out.push(h('p', { class: 'pdet', text: r.anzahl + (r.anzahl === 1 ? ' Datei' : ' Dateien') }));
+    if (r.text) out.push(h('p', { class: 'pdet', text: (r.typ === 'zurueck' ? 'Grund: ' : '') + r.text }));
+    return out;
+  }
+  function renderProtokoll() {
+    var list = prot || [], lastDay = '', ul = h('ul', { class: 'prot' });
+    list.forEach(function (r) {
+      var d = new Date(r.ts * 1000), day = d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+      if (day !== lastDay) { lastDay = day; ul.appendChild(h('li', { class: 'pday', text: day })); }
+      var wer = r.typ === 'antwort' ? 'sichtbar gestalten' : (r.name || 'Jemand');
+      ul.appendChild(h('li', { class: 'pitem t-' + r.typ },
+        h('span', { class: 'pic', 'aria-hidden': 'true', text: PICON[r.typ] || '•' }),
+        h('div', { class: 'pbody' },
+          h('p', { class: 'phead' }, h('strong', { text: wer }), ' ' + (PWAS[r.typ] || r.typ), r.titel ? [' · ', h('em', { text: r.titel })] : null),
+          h('p', { class: 'ptime', text: d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' }),
+          protDetail(r))));
+    });
+    if (!list.length) ul.appendChild(h('li', { class: 'agleer', text: 'Noch nichts passiert. Sobald ihr Beiträge freigebt oder kommentiert, steht es hier.' }));
+    return h('main', { class: 'wrap protokoll', id: 'main' },
+      h('p', { class: 'kicker', text: 'Protokoll' }),
+      h('h2', { text: 'Was bisher passiert ist' }),
+      h('p', { class: 'lead', text: 'Hier steht, wer wann etwas freigegeben, zurückgestellt, geändert oder geschrieben hat. Das Neueste steht oben.' }),
+      h('div', { class: 'tbtns noprint' },
+        h('button', { class: 'btn ghost', type: 'button', text: '🖨 Drucken oder als PDF speichern', onclick: function () { window.print(); } }),
+        h('button', { class: 'btn ghost', type: 'button', text: '← Zur Übersicht', onclick: function () { go(D.posts.length); } })),
+      ul);
   }
 
   // ---------- Übersicht ----------
@@ -714,6 +821,7 @@
       h('h2', { text: all ? 'Aktuell sind keine Freigaben nötig' : 'Das ist der Stand' }),
       allesFreiBox(),
       einBtn(),
+      h('p', { class: 'small' }, h('button', { class: 'link', type: 'button', text: '📋 Protokoll ansehen: wer hat wann was freigegeben?', onclick: openProtokoll })),
       h('p', { class: 'lead', text: z.frei + ' von ' + z.gesamt + ' freigegeben' + (z.zurueck ? ', ' + z.zurueck + ' zurückgestellt' : '') + (z.offen ? ', ' + z.offen + ' noch offen' : '') + '.' }),
       rows,
       kundenInfo(),

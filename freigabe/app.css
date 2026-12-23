@@ -287,3 +287,31 @@ details.note.intro > summary{font-weight:700;cursor:pointer}
 .agrow.t-reel .agt,.agrow.t-reel .agchip{color:#5b3fa0}
 .agchip{font-weight:800;font-size:.8rem;letter-spacing:.04em;text-transform:uppercase}
 .agx small{color:#17663a}
+
+/* Zurückstellen mit Grund */
+.grundrow{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.2rem 0 .5rem}
+textarea.need{border-color:var(--warn);box-shadow:0 0 0 3px var(--warnbg)}
+
+/* Text-Änderungen markiert (Originaltext gegen Kundenfassung) */
+.tdiff{margin:.6rem 0}
+.tdiff summary{cursor:pointer;font-weight:700}
+.diffbox{white-space:pre-wrap;line-height:1.5;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;margin:.4rem 0}
+del.dl{background:var(--warnbg);color:var(--warn);text-decoration:line-through;text-decoration-thickness:2px;border-radius:3px;padding:0 .1em}
+ins.in{background:var(--okbg);color:var(--ok);text-decoration:none;font-weight:600;border-radius:3px;padding:0 .1em}
+
+/* Protokoll */
+.prot{list-style:none;margin:1rem 0;padding:0}
+.pday{font-weight:800;margin:1.2rem 0 .4rem;padding-bottom:.25rem;border-bottom:2px solid var(--line)}
+.pitem{display:grid;grid-template-columns:2rem 1fr;gap:.6rem;padding:.55rem 0;border-bottom:1px solid var(--line)}
+.pic{width:2rem;height:2rem;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--fl);font-weight:800}
+.pitem.t-freigabe .pic{background:var(--okbg);color:var(--ok)}
+.pitem.t-zurueck .pic,.pitem.t-zuruecknahme .pic{background:var(--warnbg);color:var(--warn)}
+.pbody p{margin:.1rem 0}
+.ptime{color:var(--mut);font-size:.85rem}
+.pdet{margin:.3rem 0 0;white-space:pre-wrap}
+.pdet .diffbox{margin:.2rem 0}
+@media print{
+  .noprint,.steps,.bottombar,.foot,.top .prog,#toast{display:none!important}
+  body{background:#fff}
+  .pitem{break-inside:avoid}
+}
