@@ -133,6 +133,61 @@ if ($a === 'admin_anhaengen') {
     jout(['ok' => true, 'zahlen' => $res]);
 }
 
+if ($a === 'admin_korrektur') {
+    // Einzelne Felder bestehender Beiträge und Seitentexte ändern (alles andere bleibt unberührt).
+    // Nur wirklich geänderte Beiträge bekommen eine neue Fassung und müssen erneut freigegeben werden.
+    need_kunde($aslug);
+    $aend = $in['posts'] ?? [];
+    $seite = $in['seite'] ?? [];
+    if (!is_array($aend) || !is_array($seite) || (!$aend && !$seite)) fail('posts oder seite fehlt.');
+    $feldPost = ['label', 'titel', 'datum', 'uhr', 'caption', 'hinweis'];
+    $feldText = ['intro', 'stand', 'termin_hinweis', 'fusszeile'];
+    $feldListe = ['hinweise', 'personen'];
+    foreach ($aend as $i => $p) {
+        if (!is_array($p) || !is_string($p['id'] ?? null)) fail("Änderung $i: id fehlt.");
+        foreach ($p as $f => $v) {
+            if ($f === 'id') continue;
+            if (!in_array($f, $feldPost, true) || !is_string($v)) fail("Beitrag {$p['id']}: Feld $f nicht erlaubt.");
+            if ($v === '' && $f !== 'hinweis') fail("Beitrag {$p['id']}: Feld $f ist leer.");
+        }
+        if (isset($p['datum']) && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['datum'])) fail("Beitrag {$p['id']}: datum Format.");
+        if (isset($p['uhr']) && !preg_match('/^\d{2}:\d{2}$/', $p['uhr'])) fail("Beitrag {$p['id']}: uhr Format.");
+    }
+    foreach ($seite as $f => $v) {
+        if (in_array($f, $feldText, true) && is_string($v)) continue;
+        if (in_array($f, $feldListe, true) && is_array($v) && $v === array_values(array_filter($v, 'is_string'))) continue;
+        fail("Seite: Feld $f nicht erlaubt.");
+    }
+    $res = locked($aslug, function () use ($aslug, $aend, $seite) {
+        $inh = load_posts($aslug);
+        $pos = [];
+        foreach ($inh['posts'] as $i => $p) $pos[(string)($p['id'] ?? '')] = $i;
+        foreach ($aend as $p) if (!isset($pos[$p['id']])) return "Beitrag {$p['id']}: unbekannt.";
+        $geaendert = [];
+        foreach ($aend as $p) {
+            $alt = $inh['posts'][$pos[$p['id']]]; $neu = $alt;
+            foreach ($p as $f => $v) {
+                if ($f === 'id') continue;
+                if ($f === 'hinweis' && $v === '') unset($neu['hinweis']); else $neu[$f] = $v;
+            }
+            if ($neu === $alt) continue;
+            $neu['rev'] = compute_rev($neu, $aslug);
+            $inh['posts'][$pos[$p['id']]] = $neu;
+            $geaendert[] = $p['id'];
+        }
+        foreach ($seite as $f => $v) $inh[$f] = $v;
+        // Vorherigen Stand sichern
+        copy(kdir($aslug) . '/posts.json', kdir($aslug) . '/posts-' . date('Ymd-His') . '.json.bak');
+        write_json(kdir($aslug) . '/posts.json', $inh);
+        $state = load_state($aslug);
+        add_event($state, 'inhalt', '', 'Inhalt korrigiert', count($geaendert) . ' Beiträge geändert', 'wir');
+        save_state($aslug, $state);
+        return ['geaendert' => $geaendert, 'zahlen' => counts($inh, $state)];
+    });
+    if (is_string($res)) fail($res);
+    jout(['ok' => true] + $res);
+}
+
 if ($a === 'admin_kalender') {
     // Kalendereinträge (eingeplante Beiträge/Storys) setzen, ohne Beiträge oder Freigaben anzufassen
     need_kunde($aslug);

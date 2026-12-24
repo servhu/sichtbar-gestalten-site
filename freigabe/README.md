@@ -7,7 +7,9 @@ Im Repo liegt nur Code. Passwort-Hashes, Beitraege, Bilder und Kommentare liegen
 (`freigabe-daten/` neben `httpdocs`, sonst `freigabe/_daten/` mit Sperre). Nichts davon gehoert ins Repo.
 
 Verwaltung (Token in `/mnt/project-files/sichtbar-gestalten/freigabe/ADMIN-TOKEN.txt`, Kopfzeile `X-Token`):
-`admin_info`, `admin_kunde`, `admin_upload`, `admin_beitraege`, `admin_ereignisse`, `admin_antwort`, `admin_reset`, `admin_loeschen`.
+`admin_info`, `admin_kunde`, `admin_upload`, `admin_beitraege`, `admin_anhaengen`, `admin_kalender`, `admin_korrektur`, `admin_ereignisse`, `admin_antwort`, `admin_reset`, `admin_loeschen`.
+
+`admin_korrektur` (POST `{k, posts:[{id, label?, titel?, datum?, uhr?, caption?, hinweis?}], seite:{intro?, stand?, hinweise?, personen?}}`) ändert nur die genannten Felder. Nur geänderte Beiträge müssen neu freigegeben werden, der vorherige Stand wird auf dem Server gesichert.
 
 ## Veröffentlichen
 
