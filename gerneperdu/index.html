@@ -38,8 +38,13 @@
 .gpd ol.gp-steps{list-style:none;counter-reset:s;padding:0;margin:6px 0 20px;display:grid;gap:12px;max-width:64ch}
 .gpd ol.gp-steps li{counter-increment:s;display:flex;gap:14px;align-items:flex-start;color:#3b4152}
 .gpd ol.gp-steps li::before{content:counter(s);flex:none;width:2rem;height:2rem;border-radius:50%;background:var(--ink);color:#fff;font-weight:700;display:grid;place-items:center;font-size:.95rem}
+.gpd p a{color:#0b4452;text-decoration:underline;text-underline-offset:3px}
+.gpd .gp-faq{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-top:6px}
+.gpd .gp-faq>div{background:var(--bg2);border-radius:20px;padding:24px 22px}
+.gpd .gp-faq h3{font-size:1.15rem;margin:0 0 8px;text-wrap:balance}
+.gpd .gp-faq p{margin:0;font-size:.98rem}
 .gpd .gp-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
-@media (max-width:760px){.gpd .gp-hero{grid-template-columns:1fr}.gpd .gp-cards{grid-template-columns:1fr}.gpd .gp-sticker{transform:none}}
+@media (max-width:760px){.gpd .gp-hero{grid-template-columns:1fr}.gpd .gp-cards,.gpd .gp-faq{grid-template-columns:1fr}.gpd .gp-sticker{transform:none}}
 </style>
 </head>
 <body>
@@ -91,7 +96,18 @@
 <li>Oder sagen Sie es am Telefon, im Gespräch oder per WhatsApp.</li>
 <li>Ab dann duzen wir zurück.</li>
 </ol>
-<p>In unserer E-Mail-Signatur steht dafür das Zeichen <strong>#gerneperDu</strong>.<br>Es ist unsere Einladung.</p>
+
+<h2>Was hinter #gerneperDu steckt</h2>
+<p>In unserer E-Mail-Signatur steht das Zeichen <strong>#gerneperDu</strong>.<br>Es ist unsere Einladung: Sie müssen nicht erst fragen, ob das Du in Ordnung ist.</p>
+<p>Die Idee stammt nicht von uns.<br>Im August 2018 haben Mitarbeitende von BMW in München damit angefangen und #gernperDu in ihre Signatur gesetzt.<br>Andere Unternehmen haben das Zeichen übernommen.<br>Mehr dazu steht auf der <a href="https://www.gernperdu.de/" target="_blank" rel="noopener">Seite der Initiative #gernperDu</a>.</p>
+
+<h2>Häufige Fragen</h2>
+<div class="gp-faq">
+<div><h3>Muss ich Sie duzen?</h3><p>Nein. Das Du ist ein Angebot.<br>Bis Sie es annehmen, bleiben wir beim Sie.</p></div>
+<div><h3>Kann ich später wechseln?</h3><p>Ja, jederzeit und in beide Richtungen.<br>Ein kurzer Satz genügt.</p></div>
+<div><h3>Gilt das für unser ganzes Team?</h3><p>Das entscheidet jede Person für sich.<br>Wer lieber beim Sie bleibt, wird weiter gesiezt.</p></div>
+<div><h3>Und in Ihren Texten für uns?</h3><p>Dort gilt Ihre Anrede.<br>Ob Ihre Webseite oder Ihr Flyer duzt oder siezt, entscheiden Sie.</p></div>
+</div>
 <div class="gp-cta"><a class="btn pri" href="../index.html#kontakt">Projekt anfragen <svg aria-hidden="true"><use href="#arr"/></svg></a><a class="btn gho" href="tel:+4921714010641">02171 401 06 41</a></div>
 </article></div>
 </main>
