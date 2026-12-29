@@ -24,3 +24,4 @@ Abholen: `a=admin_eingang&k=…` (Liste), `a=admin_eingang_datei&k=…&id=…&f=
 
 `/meinkanaele` (Rewrite in der Root-.htaccess) zeigt dasselbe wie `/freigabe/meinkanaele`. Kunde `meinkanaele` ist unsere eigene Freigabeseite fuer die Mein-Kanaele (`keine_mail:true` bei `admin_kunde` = keine Mails, Auswertung nur ueber `admin_ereignisse`).
 Optionale Beitragsfelder: `profil{name,bild}` (Kanal-Avatar/-Name je Beitrag), `wa` (Text fuer den WhatsApp-Kanal, nur lesen), `notizen[]` (+ `notizen_titel`, Ausklapper „Hinweise und Quellen“). Seitenebene `start.handle` / `start.kanal_titel` ueberschreiben die Instagram-Karte auf der Startseite.
+`admin_inhalt` (GET) liest posts.json (Beitraege, Kalender, Seitenfelder). `admin_beitrag_loeschen` (POST `{k, ids:[...]}`) nimmt Beitraege samt Kalendereintraegen aus der Liste.

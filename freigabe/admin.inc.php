@@ -104,6 +104,31 @@ if ($a === 'admin_beitraege') {
     jout(['ok' => true, 'zahlen' => $res]);
 }
 
+if ($a === 'admin_inhalt') {
+    // Aktuellen Inhalt (posts.json) lesen: Beitraege, Kalender, Seitenfelder
+    need_kunde($aslug);
+    jout(['ok' => true, 'inhalt' => load_posts($aslug)]);
+}
+
+if ($a === 'admin_beitrag_loeschen') {
+    // Einzelne Beitraege aus der Liste nehmen (POST {k, ids:[...]}); Kalendereintraege dazu entfallen, Protokoll bleibt
+    need_kunde($aslug);
+    $ids = $in['ids'] ?? null;
+    if (!is_array($ids) || !$ids) fail('ids fehlt.');
+    $res = locked($aslug, function () use ($aslug, $ids) {
+        $inh = load_posts($aslug);
+        $vorher = count($inh['posts']);
+        $inh['posts'] = array_values(array_filter($inh['posts'], function ($p) use ($ids) { return !in_array($p['id'] ?? '', $ids, true); }));
+        if (isset($inh['kalender']) && is_array($inh['kalender'])) $inh['kalender'] = array_values(array_filter($inh['kalender'], function ($e) use ($ids) { return !in_array($e['post'] ?? '', $ids, true); }));
+        write_json(kdir($aslug) . '/posts.json', $inh);
+        $state = load_state($aslug);
+        add_event($state, 'inhalt', '', 'Beiträge entfernt', ($vorher - count($inh['posts'])) . ' Beitrag/Beiträge: ' . implode(', ', $ids), 'wir');
+        save_state($aslug, $state);
+        return ['entfernt' => $vorher - count($inh['posts']), 'zahlen' => counts($inh, $state)];
+    });
+    jout(['ok' => true] + $res);
+}
+
 if ($a === 'admin_anhaengen') {
     // Neue Beiträge ans Ende anhängen (bestehende Beiträge, Freigaben und Kalender bleiben unberührt)
     need_kunde($aslug);
