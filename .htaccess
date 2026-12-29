@@ -7,6 +7,8 @@ RewriteEngine On
 RewriteRule ^instagram/?$ https://www.instagram.com/sichtbargestalten/ [NC,R=302,L]
 RewriteRule ^facebook/?$ https://www.facebook.com/profile.php?id=61596909264908 [NC,R=302,L,NE]
 RewriteRule ^whatsapp/?$ https://wa.me/4921714010641 [NC,R=302,L]
+# Freigabe-Portal Mein-Kanäle (kurze Adresse, Seite liegt unter /freigabe/)
+RewriteRule ^meinkanaele/?$ /freigabe/index.php?k=meinkanaele [L,QSA]
 
 # 1. Ohne www -> mit www (eine Adresse fuer Google, passt zu canonical und sitemap)
 RewriteCond %{HTTP_HOST} ^sichtbar-gestalten\.de$ [NC]

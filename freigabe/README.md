@@ -19,3 +19,8 @@ Seit 20.12.2026 geht jeder Push auf main per GitHub-Webhook automatisch live (Pl
 
 Knopf „Neue Inhalte einreichen“ auf Start und Übersicht (groß, wenn alles freigegeben ist). Text + bis 30 Fotos/Videos je 500 MB, Upload in 4-MB-Teilen (`a=einreichen_teil`, dann `a=einreichen`). Ablage: `kunden/<slug>/eingang/<JJJJMMTT-hhmmss>-<id>/` mit `info.json`. Mail an uns, Ereignis `einreichung`.
 Abholen: `a=admin_eingang&k=…` (Liste), `a=admin_eingang_datei&k=…&id=…&f=0.jpg` (Datei).
+
+## Kurze Adresse und Zusatzfelder (29.12.2026)
+
+`/meinkanaele` (Rewrite in der Root-.htaccess) zeigt dasselbe wie `/freigabe/meinkanaele`. Kunde `meinkanaele` ist unsere eigene Freigabeseite fuer die Mein-Kanaele (`keine_mail:true` bei `admin_kunde` = keine Mails, Auswertung nur ueber `admin_ereignisse`).
+Optionale Beitragsfelder: `profil{name,bild}` (Kanal-Avatar/-Name je Beitrag), `wa` (Text fuer den WhatsApp-Kanal, nur lesen), `notizen[]` (+ `notizen_titel`, Ausklapper „Hinweise und Quellen“). Seitenebene `start.handle` / `start.kanal_titel` ueberschreiben die Instagram-Karte auf der Startseite.

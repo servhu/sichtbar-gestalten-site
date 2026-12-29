@@ -272,9 +272,9 @@
     more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>'
   };
   function icon(n, cls) { var sp = h('span', { class: cls || 'igic' }); sp.innerHTML = IGI[n]; return sp; }
-  function prof() { var pr = D.profil || {}; return { name: pr.name || '', bild: pr.bild || '' }; }
-  function avatar(small) {
-    var pr = prof();
+  function prof(p) { var pr = (p && p.profil) || D.profil || {}; return { name: pr.name || '', bild: pr.bild || '' }; }
+  function avatar(small, p) {
+    var pr = prof(p);
     return h('span', { class: 'igav' + (small ? ' sm' : '') }, pr.bild ? h('img', { src: mediaUrl(pr.bild), alt: '' }) : null);
   }
   // Text wie bei Instagram: #Hashtags und @Namen blau, E-Mail-Adressen nicht
@@ -291,7 +291,7 @@
   var openCap = {};
   var editCap = {}; // Beitrag-ID -> Text im Bearbeitungsfeld
   function igCaption(p) {
-    var pr = prof(), full = p.caption || '', lim = 110;
+    var pr = prof(p), full = p.caption || '', lim = 110;
     var firstBreak = full.indexOf('\n');
     var cut = full.length > lim || firstBreak > -1;
     var isOpen = openCap[p.id] || !cut;
@@ -348,7 +348,7 @@
     var list = p.bilder || [];
     if (!list.length) return h('div');
     var cur = tabs[p.id] || 0; if (cur >= list.length) cur = 0;
-    var b = list[cur], pr = prof();
+    var b = list[cur], pr = prof(p);
     var box = h('div', { class: 'media' });
     if (list.length > 1) {
       var tb = h('div', { class: 'tabs', role: 'tablist' });
@@ -369,12 +369,12 @@
       // Story wie bei Instagram
       box.appendChild(h('div', { class: 'igstory' }, visual,
         h('div', { class: 'igsttop' }, h('div', { class: 'igprog' }, h('span')),
-          h('div', { class: 'igsthead' }, avatar(true), h('strong', { text: pr.name }), h('span', { class: 'igago', text: 'Vorschau' })))));
+          h('div', { class: 'igsthead' }, avatar(true, p), h('strong', { text: pr.name }), h('span', { class: 'igago', text: 'Vorschau' })))));
       box.appendChild(h('p', { class: 'small center', text: 'So erscheint die Story · zum Vergrößern aufs Bild tippen' }));
       return box;
     }
     var card = h('article', { class: 'igpost', 'aria-label': 'Vorschau wie bei Instagram' },
-      h('header', { class: 'ighead' }, avatar(false), h('strong', { class: 'igname', text: pr.name }), icon('more', 'igic igdots')),
+      h('header', { class: 'ighead' }, avatar(false, p), h('strong', { class: 'igname', text: pr.name }), icon('more', 'igic igdots')),
       h('div', { class: 'igmedia ' + (b.typ === 'video' ? 'vid' : (b.format || 'f45')) }, visual),
       h('div', { class: 'igact' }, icon('heart'), icon('comment'), icon('share'), h('span', { class: 'igsp' }), icon('save')),
       igCaption(p),
@@ -383,7 +383,16 @@
     box.appendChild(h('p', { class: 'small center', text: b.typ === 'video' ? 'So erscheint der Beitrag bei Instagram' : 'So erscheint der Beitrag bei Instagram · Bild antippen zum Vergrößern' }));
     box.appendChild(textBlock(p));
     if (p.hinweis) box.appendChild(h('p', { class: 'small note', text: p.hinweis }));
+    extraBlocks(p).forEach(function (x) { box.appendChild(x); });
     return box;
+  }
+  // Zusätze je Beitrag: Text für den WhatsApp-Kanal (nur lesen) und Hinweise/Quellen
+  function extraBlocks(p) {
+    var out = [];
+    if (p.wa) out.push(h('section', { class: 'textbox fulltext' }, h('h3', { text: 'Text für den WhatsApp-Kanal' }), h('p', { class: 'caption', text: p.wa })));
+    if (p.notizen && p.notizen.length) out.push(h('details', { class: 'note notizen' }, h('summary', { text: p.notizen_titel || 'Hinweise und Quellen' }),
+      h('ul', {}, p.notizen.map(function (t) { return h('li', { text: t }); }))));
+    return out;
   }
   function kundenInfo() {
     var k = D.kundeninfo;
@@ -594,7 +603,7 @@
     var S = D.start || {}, z = D.zahlen, pr = prof();
     var ig = h('button', { class: 'kanal ig', type: 'button', onclick: function () { go(-3); }, 'aria-label': 'Instagram: Kalender und Beiträge ansehen' },
       h('span', { class: 'klogo iglogo', 'aria-hidden': 'true' }),
-      h('span', { class: 'ktext' }, h('strong', { text: 'Instagram' }), h('span', { class: 'khandle', text: pr.name ? '@' + pr.name : '' }),
+      h('span', { class: 'ktext' }, h('strong', { text: S.kanal_titel || 'Instagram' }), h('span', { class: 'khandle', text: S.handle !== undefined ? S.handle : (pr.name ? '@' + pr.name : '') }),
         h('span', { class: 'kstand', text: keineOffen() ? 'Aktuell keine Freigaben nötig · ' + z.frei + ' Beiträge freigegeben' : z.gesamt + ' Beiträge zur Freigabe · ' + z.frei + ' freigegeben' + (z.zurueck ? ' · ' + z.zurueck + ' zurückgestellt' : '') })),
       h('span', { class: 'kgo', text: 'Kalender ansehen →' }));
     var st = S.statistik;

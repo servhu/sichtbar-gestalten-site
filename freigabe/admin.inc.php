@@ -67,6 +67,7 @@ if ($a === 'admin_kunde') {
         if (strlen((string)$in['passwort']) < 6) fail('Passwort zu kurz.');
         $k['hash'] = password_hash((string)$in['passwort'], PASSWORD_DEFAULT);
     }
+    if (isset($in['keine_mail'])) $k['keine_mail'] = (bool)$in['keine_mail'];
     if (isset($in['notify']) && is_array($in['notify'])) { $k['notify'] = []; foreach ($in['notify'] as $m) if (filter_var($m, FILTER_VALIDATE_EMAIL)) $k['notify'][] = $m; }
     if (empty($k['name'])) fail('Name fehlt.');
     if (empty($k['hash'])) fail('Passwort fehlt.');
@@ -90,6 +91,7 @@ if ($a === 'admin_beitraege') {
         }
         $inh['posts'][$i]['rev'] = compute_rev($inh['posts'][$i], $aslug);
     }
+    foreach ($inh['posts'] as $p) if (!empty($p['profil']['bild']) && !is_file(kdir($aslug) . '/medien/' . $p['profil']['bild'])) fail('Beitrag ' . $p['id'] . ': Profilbild fehlt.');
     if (!empty($inh['logo']) && !is_file(kdir($aslug) . '/medien/' . $inh['logo'])) fail('Logo-Datei fehlt.');
     if (!empty($inh['profil']['bild']) && !is_file(kdir($aslug) . '/medien/' . $inh['profil']['bild'])) fail('Profilbild fehlt.');
     $res = locked($aslug, function () use ($aslug, $inh) {

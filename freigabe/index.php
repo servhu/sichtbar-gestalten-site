@@ -186,6 +186,7 @@ function notify_mail($recipients, $subjectPlain, $body) {
     return $ok;
 }
 function recipients_for($c, $slug) {
+    if (!empty($c['kunden'][$slug]['keine_mail'])) return []; // z. B. eigene Seite: kein Mailversand, wir lesen admin_ereignisse
     $n = $c['kunden'][$slug]['notify'] ?? [];
     if (!is_array($n) || !$n) {
         $cfgFile = dirname(__DIR__, 2) . '/kontakt-config.php';
