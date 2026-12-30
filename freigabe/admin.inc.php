@@ -183,6 +183,7 @@ if ($a === 'admin_korrektur') {
     foreach ($seite as $f => $v) {
         if (in_array($f, $feldText, true) && is_string($v)) continue;
         if (in_array($f, $feldListe, true) && is_array($v) && $v === array_values(array_filter($v, 'is_string'))) continue;
+        if ($f === 'auto' && is_array($v) && array_diff(array_keys($v), ['stand', 'archiv']) === [] && $v === array_filter($v, 'is_bool')) continue;
         fail("Seite: Feld $f nicht erlaubt.");
     }
     $res = locked($aslug, function () use ($aslug, $aend, $seite) {

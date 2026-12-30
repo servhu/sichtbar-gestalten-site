@@ -287,6 +287,21 @@ function protokoll_zeilen($liste) {
     }
     return $o;
 }
+
+// ---------- Automatisch aktuell halten (nur wenn posts.json "auto" setzt: {"stand":true,"archiv":true}) ----------
+function berlin_ts($datum, $uhr) {
+    try { $d = new DateTime($datum . ' ' . $uhr, new DateTimeZone('Europe/Berlin')); return $d->getTimestamp(); } catch (Exception $e) { return null; }
+}
+// Letzter Kalendereintrag eines Beitrags als [Zeitstempel, 'JJJJ-MM-TT HH:MM'] oder null
+function letzter_termin($kalender, $id) {
+    $best = null;
+    foreach ((array)$kalender as $e) {
+        if (($e['post'] ?? '') !== $id) continue;
+        $ts = berlin_ts((string)($e['datum'] ?? ''), (string)($e['uhr'] ?? ''));
+        if ($ts !== null && ($best === null || $ts > $best[0])) $best = [$ts, $e['datum'] . ' ' . $e['uhr']];
+    }
+    return $best;
+}
 function counts($posts, $state) {
     $c = ['gesamt' => count($posts['posts']), 'frei' => 0, 'zurueck' => 0, 'offen' => 0];
     foreach ($posts['posts'] as $p) {
@@ -363,6 +378,23 @@ if (!logged_in($slug, $kunde, $secret)) { fail('Bitte melde dich an.', 401); }
 
 if ($a === 'daten') {
     $posts = load_posts($slug); $state = load_state($slug);
+    $auto = is_array($posts['auto'] ?? null) ? $posts['auto'] : [];
+    $jetzt = time();
+    if (!empty($auto['stand']) && preg_match('/^Stand:/u', (string)($posts['stand'] ?? ''))) $posts['stand'] = 'Stand: ' . de_datum($jetzt);
+    // Beitraege, deren letzter Kalendertermin laenger als 30 Minuten zurueckliegt, gelten als veroeffentlicht und wandern ins Archiv
+    $archiv = [];
+    if (!empty($auto['archiv'])) {
+        $sicht = [];
+        foreach ($posts['posts'] as $p) {
+            $lt = letzter_termin($posts['kalender'] ?? [], (string)($p['id'] ?? ''));
+            if ($lt !== null && $lt[0] + 1800 < $jetzt) {
+                list($st0) = effective_status($p, $state);
+                $archiv[] = ['id' => $p['id'], 'label' => (string)($p['label'] ?? ''), 'titel' => (string)($p['titel'] ?? ''), 'status' => $st0, 'ende' => $lt[1]];
+            } else $sicht[] = $p;
+        }
+        usort($archiv, function ($x, $y) { return strcmp($y['ende'], $x['ende']); });
+        $posts['posts'] = $sicht;
+    }
     $out = [];
     foreach ($posts['posts'] as $p) {
         list($st, $geaendert) = effective_status($p, $state);
@@ -371,6 +403,11 @@ if ($a === 'daten') {
         $p['status_name'] = $st ? (string)($state['posts'][$p['id']]['name'] ?? '') : '';
         $p['wunsch'] = null;
         if (!empty($state['termine'][$p['id']]) && ($state['termine'][$p['id']]['rev'] ?? '') === ($p['rev'] ?? '')) $p['wunsch'] = $state['termine'][$p['id']];
+        if (!empty($auto['archiv']) && !$st) {
+            $tw = $p['wunsch'] ?: $p;
+            $tt = berlin_ts((string)($tw['datum'] ?? ''), (string)($tw['uhr'] ?? ''));
+            if ($tt !== null && $tt < $jetzt) $p['termin_vorbei'] = true;
+        }
         $p['kommentare'] = [];
         foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === $p['id']) $p['kommentare'][] = $k;
         list($capEff, $capT) = effective_caption($p, $state);
@@ -389,7 +426,7 @@ if ($a === 'daten') {
     $allg = [];
     foreach ($state['kommentare'] as $k) if (($k['post'] ?? '') === 'allgemein') $allg[] = $k;
     jout(['ok' => true, 'kunde' => ['name' => $kunde['name'] ?? ''], 'intro' => $posts['intro'] ?? '', 'stand' => $posts['stand'] ?? '', 'logo' => $posts['logo'] ?? '',
-        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'kalender' => $posts['kalender'] ?? [], 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
+        'hinweise' => $posts['hinweise'] ?? [], 'termin_hinweis' => $posts['termin_hinweis'] ?? '', 'fusszeile' => $posts['fusszeile'] ?? '', 'profil' => $posts['profil'] ?? null, 'kundeninfo' => $posts['kundeninfo'] ?? null, 'start' => $posts['start'] ?? null, 'kalender' => $posts['kalender'] ?? [], 'personen' => $posts['personen'] ?? [], 'einreichungen' => array_map(function ($e) { return ['ts' => $e['ts'], 'name' => $e['name'], 'text' => $e['text'], 'anzahl' => count($e['dateien'])]; }, $state['einreichungen']), 'posts' => $out, 'archiv' => $archiv, 'allgemein' => $allg, 'zahlen' => counts($posts, $state)]);
 }
 
 if ($a === 'protokoll') {

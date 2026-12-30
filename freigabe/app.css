@@ -319,3 +319,6 @@ ins.in{background:var(--okbg);color:var(--ok);text-decoration:none;font-weight:6
 /* Zusatzblöcke je Beitrag (Hinweise und Quellen) */
 details.notizen{margin-top:.8rem}details.notizen>summary{font-weight:700;cursor:pointer;min-height:2.5rem;display:flex;align-items:center}
 .fulltext p.caption{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.note.archiv summary{font-weight:800;font-family:'Archivo','DM Sans',sans-serif;cursor:pointer;min-height:2.5rem;display:flex;align-items:center}
+.note.archiv li{margin-bottom:.5rem}.note.archiv .archst{color:#6b7280}

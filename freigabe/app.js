@@ -5,7 +5,7 @@
   var KNAME = body.getAttribute('data-name') || '';
   var app = document.getElementById('app');
   var BASE = '/freigabe/index.php?k=' + encodeURIComponent(SLUG);
-  var D = null, idx = -1, busy = false;
+  var D = null, idx = -1, busy = false, geladenAm = Date.now();
   var tabs = {}, drafts = {}, termine = {};
   var nameVal = '';
   var prot = null; // Protokoll (wird beim Öffnen geladen)
@@ -150,7 +150,7 @@
     return api('daten').then(function (j) {
       if (j._status === 401) { D = null; renderLogin(''); return; }
       if (!j.ok) { app.replaceChildren(h('main', { class: 'wrap narrow' }, h('p', { class: 'err', text: j.message || 'Die Seite konnte nicht geladen werden.' }))); return; }
-      D = j;
+      D = j; geladenAm = Date.now();
       if (!keep) idx = -1;
       if (idx > D.posts.length) idx = D.posts.length;
       if (keep === 'ein') { render(); return; }
@@ -433,6 +433,7 @@
         (!e.wunsch && bz.alt && bz.alt.length) ? h('div', { class: 'bzrow' }, bz.alt.map(function (u) {
           return h('button', { class: 'btn ghost sm', type: 'button', text: u + ' Uhr wählen', onclick: function () {
             send('aktion', { post: p.id, aktion: 'termin', datum: p.datum, uhr: u }, 'Termin gespeichert: ' + u + ' Uhr.'); } }); })) : null) : null,
+      p.termin_vorbei ? h('p', { class: 'err', role: 'status', text: 'Dieser Termin ist schon vorbei. Bitte wähle unten einen neuen Tag und eine neue Uhrzeit.' }) : null,
       e.wunsch ? h('p', { class: 'small', text: 'Unser Vorschlag war: ' + fmtDate(p.datum) + ', ca. ' + p.uhr + ' Uhr.' }) : (D.termin_hinweis ? h('p', { class: 'small', text: D.termin_hinweis }) : null),
       det);
   }
@@ -591,6 +592,19 @@
             e.text ? h('p', { text: e.text }) : null);
         }))) : null);
   }
+  // Schon veröffentlichte Beiträge (Kalendertermin vorbei), vom Server automatisch aussortiert
+  function archivBox() {
+    var A = D.archiv || [];
+    if (!A.length) return null;
+    var stTxt = { frei: 'freigegeben', zurueck: 'zurückgestellt' };
+    return h('details', { class: 'note archiv' }, h('summary', { text: 'Schon veröffentlicht (' + A.length + ')' }),
+      h('p', { class: 'small', text: 'Diese Beiträge sind schon draußen. Sie werden automatisch hier einsortiert, sobald der letzte Termin vorbei ist.' }),
+      h('ul', {}, A.map(function (a) {
+        var t = a.ende.split(' ');
+        return h('li', {}, h('strong', { text: fmtDate(t[0]) + ' · ' + t[1] + ' Uhr' }), ' · ' + (a.label ? a.label + ': ' : '') + a.titel,
+          a.status === 'frei' ? null : h('small', { class: 'archst', text: ' (' + (stTxt[a.status] || 'ohne Tipp im Portal') + ')' }));
+      })));
+  }
   function keineOffen() { return D.posts.length > 0 && seqOffen().length === 0; }
   function allesFreiBox() {
     if (!keineOffen()) return null;
@@ -625,7 +639,7 @@
       whoPicker(true),
       kundenInfo(),
       h('h2', { class: 'kanaele', text: 'Deine Kanäle' }),
-      ig, postLists(), keineOffen() ? null : einBtn(), stat, fb);
+      ig, postLists(), archivBox(), keineOffen() ? null : einBtn(), stat, fb);
   }
 
   // ---------- Instagram-Kalender: nur definitiv freigegebene Beiträge ----------
@@ -833,6 +847,7 @@
       h('p', { class: 'small' }, h('button', { class: 'link', type: 'button', text: '📋 Protokoll ansehen: wer hat wann was freigegeben?', onclick: openProtokoll })),
       h('p', { class: 'lead', text: z.frei + ' von ' + z.gesamt + ' freigegeben' + (z.zurueck ? ', ' + z.zurueck + ' zurückgestellt' : '') + (z.offen ? ', ' + z.offen + ' noch offen' : '') + '.' }),
       rows,
+      archivBox(),
       kundenInfo(),
       (D.hinweise && D.hinweise.length) ? h('section', { class: 'note' }, h('h3', { text: 'Gut zu wissen' }), h('ul', {}, D.hinweise.map(function (t) { return h('li', { text: t }); }))) : null,
       h('section', { class: 'decide' }, h('h3', { text: 'Nachricht an uns' }), gt, nm,
@@ -842,6 +857,24 @@
           send('kommentar', { post: 'allgemein', text: t, name: nameVal }, 'Nachricht gesendet, danke!'); } })),
         thread(D.allgemein)));
   }
+
+  // ---------- Von selbst aktuell bleiben ----------
+  // Kommt man nach einer Weile zur offenen Seite zurück, werden die Daten still neu geladen (außer beim Tippen).
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !D || busy || Date.now() - geladenAm < 120000) return;
+    var ae = document.activeElement;
+    if (ae && ae.matches && ae.matches('input,textarea,select')) return;
+    saveDraft();
+    var oldLen = D.posts.length, curId = (idx >= 0 && idx < oldLen) ? D.posts[idx].id : null, curIdx = idx;
+    load(true).then(function () {
+      if (!D) return;
+      if (curId) {
+        var ni = -1; D.posts.forEach(function (p, i) { if (p.id === curId) ni = i; });
+        idx = ni; // ni < 0: Beitrag inzwischen im Archiv, dann zurück zur Startseite
+      } else idx = curIdx >= oldLen ? D.posts.length : curIdx;
+      render();
+    });
+  });
 
   // ---------- Tasten und Wischen ----------
   document.addEventListener('keydown', function (e) {
