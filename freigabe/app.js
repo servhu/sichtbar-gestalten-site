@@ -5,7 +5,7 @@
   var KNAME = body.getAttribute('data-name') || '';
   var app = document.getElementById('app');
   var BASE = '/freigabe/index.php?k=' + encodeURIComponent(SLUG);
-  var D = null, idx = -1, busy = false, geladenAm = Date.now();
+  var D = null, idx = -1, busy = false, geladenAm = Date.now(), sig = '', neuBanner = null;
   var tabs = {}, drafts = {}, termine = {};
   var nameVal = '';
   var prot = null; // Protokoll (wird beim Öffnen geladen)
@@ -150,7 +150,7 @@
     return api('daten').then(function (j) {
       if (j._status === 401) { D = null; renderLogin(''); return; }
       if (!j.ok) { app.replaceChildren(h('main', { class: 'wrap narrow' }, h('p', { class: 'err', text: j.message || 'Die Seite konnte nicht geladen werden.' }))); return; }
-      D = j; geladenAm = Date.now();
+      D = j; geladenAm = Date.now(); sig = signatur(j); hideNeu();
       if (!keep) idx = -1;
       if (idx > D.posts.length) idx = D.posts.length;
       if (keep === 'ein') { render(); return; }
@@ -169,7 +169,8 @@
         D.logo ? h('img', { class: 'logo', src: mediaUrl(D.logo), alt: D.kunde.name }) : h('strong', { class: 'logotxt', text: D.kunde.name }),
         h('div', { class: 'toptext' },
           h('h1', { text: 'Geplante Beiträge' }),
-          D.stand ? h('p', { class: 'stand', text: D.stand }) : null),
+          D.stand ? h('p', { class: 'stand', text: D.stand }) : null,
+          h('button', { class: 'refbtn', type: 'button', 'aria-label': 'Seite aktualisieren', onclick: function () { aktualisieren(true); }, text: '↻ Aktualisieren' })),
         h('div', { class: 'prog', 'aria-label': 'Fortschritt' },
           h('div', { class: 'progbar' }, h('span', { style: 'width:' + pct + '%' })),
           h('p', { text: parts.join(' · ') }))));
@@ -859,21 +860,53 @@
   }
 
   // ---------- Von selbst aktuell bleiben ----------
-  // Kommt man nach einer Weile zur offenen Seite zurück, werden die Daten still neu geladen (außer beim Tippen).
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible' || !D || busy || Date.now() - geladenAm < 120000) return;
+  // Fingerabdruck der Daten ohne die Stand-Zeile (die ändert sich bei jedem Abruf).
+  function signatur(j) {
+    var c = {}; for (var k in j) if (Object.prototype.hasOwnProperty.call(j, k) && k !== 'stand' && k !== '_status') c[k] = j[k];
+    try { return JSON.stringify(c); } catch (e) { return String(Date.now()); }
+  }
+  function hideNeu() { if (neuBanner) { neuBanner.remove(); neuBanner = null; } }
+  function zeigeNeu() {
+    if (neuBanner) return;
+    neuBanner = h('button', { class: 'neubanner', type: 'button', 'aria-live': 'polite', onclick: function () { aktualisieren(true); } },
+      h('strong', { text: 'Neu' }), document.createTextNode(' · Tippen zum Laden'));
+    document.body.appendChild(neuBanner);
+  }
+  // Lädt die Daten neu und bleibt beim aktuellen Beitrag. manuell = true: auch beim Tippen, mit Rückmeldung.
+  function aktualisieren(manuell) {
+    if (!D || busy) return Promise.resolve();
     var ae = document.activeElement;
-    if (ae && ae.matches && ae.matches('input,textarea,select')) return;
+    if (!manuell && ae && ae.matches && ae.matches('input,textarea,select')) return Promise.resolve();
     saveDraft();
     var oldLen = D.posts.length, curId = (idx >= 0 && idx < oldLen) ? D.posts[idx].id : null, curIdx = idx;
-    load(true).then(function () {
+    var btn = document.querySelector('.refbtn'); if (manuell && btn) { btn.disabled = true; btn.textContent = '↻ Lädt …'; }
+    return load(true).then(function () {
       if (!D) return;
       if (curId) {
         var ni = -1; D.posts.forEach(function (p, i) { if (p.id === curId) ni = i; });
         idx = ni; // ni < 0: Beitrag inzwischen im Archiv, dann zurück zur Startseite
       } else idx = curIdx >= oldLen ? D.posts.length : curIdx;
       render();
+      if (manuell) toast('Aktualisiert.');
     });
+  }
+  // Still nachsehen, ob es etwas Neues gibt; nur Hinweis zeigen, nichts verschieben.
+  var pruefLauf = false;
+  function nachsehen() {
+    if (document.visibilityState !== 'visible' || !D || busy || pruefLauf || neuBanner) return;
+    pruefLauf = true;
+    api('daten').then(function (j) {
+      pruefLauf = false;
+      if (!j || !j.ok || j._status !== 200 || !D) return;
+      if (signatur(j) !== sig) zeigeNeu();
+    }, function () { pruefLauf = false; });
+  }
+  setInterval(nachsehen, 60000);
+  // Kommt man nach einer Weile zur offenen Seite zurück, werden die Daten still neu geladen (außer beim Tippen).
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !D || busy) return;
+    if (Date.now() - geladenAm < 120000) { nachsehen(); return; }
+    aktualisieren(false);
   });
 
   // ---------- Tasten und Wischen ----------

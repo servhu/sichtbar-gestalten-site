@@ -322,3 +322,8 @@ details.notizen{margin-top:.8rem}details.notizen>summary{font-weight:700;cursor:
 
 .note.archiv summary{font-weight:800;font-family:'Archivo','DM Sans',sans-serif;cursor:pointer;min-height:2.5rem;display:flex;align-items:center}
 .note.archiv li{margin-bottom:.5rem}.note.archiv .archst{color:#6b7280}
+
+/* Aktualisieren-Knopf und Neu-Hinweis */
+.refbtn{margin:.5rem 0 0;min-height:2.5rem;padding:.4rem .9rem;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;font-weight:600;font-size:.95rem}
+.refbtn:disabled{opacity:.6}
+.neubanner{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + .6rem);z-index:45;width:calc(100% - 2rem);max-width:24rem;min-height:2.75rem;padding:.6rem 1.1rem;border:0;border-radius:14px;text-align:center;font-size:1rem;background:var(--petrol);color:#fff;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.3)}
